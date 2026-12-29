@@ -16,7 +16,7 @@ private func ev(_ minutesAgo: Double, _ app: String, _ title: String, _ url: Str
     #expect(pr?.kind == .pr)
     #expect(pr?.key == "github:acme/widget-service#385")
     #expect(pr?.name == "Fix login timeout on retry")
-    #expect(Extractor.primaryEntity(url: "https://github.com/acme/grab", title: "x")?.kind == .repo)
+    #expect(Extractor.primaryEntity(url: "https://github.com/acme/widget", title: "x")?.kind == .repo)
     #expect(Extractor.primaryEntity(url: "https://github.com/a/b/issues/7", title: "Bug: thing · Issue #7 · a/b")?.key == "github:a/b#7")
 }
 

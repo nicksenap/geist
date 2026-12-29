@@ -4,7 +4,7 @@ Everything you and your agents touched, as one graph.
 
 A macOS app that collects three things and joins them:
 
-- **Your screen**, through the Accessibility API: which window is in front, its URL, and the visible text of every app that is not on the deny list. This is the capture layer of [grab](https://github.com/nicksenap/grab): masking, deny lists, one SQLite file, nothing leaves the machine.
+- **Your screen**, through the Accessibility API: which window is in front, its URL, and the visible text of every app that is not on the deny list. Secrets are masked, and everything goes into one SQLite file that never leaves the machine.
 - **Your browser history** (Chrome, Brave, Edge, Arc): every page opened, including the weeks before geist was installed.
 - **Your pi agent sessions** (`~/.pi/agent/sessions`): what you asked and what the agent wrote about.
 
@@ -80,8 +80,8 @@ make format   # reformat and apply automatic fixes
 ## Layout
 
 ```
-Sources/GeistCore/Capture   AX, focus events, snapshots, masking, the recorder   (from grab)
-Sources/GeistCore/Memory    entity extraction, episodes, mentions                (from grab)
+Sources/GeistCore/Capture   AX, focus events, snapshots, masking, the recorder
+Sources/GeistCore/Memory    entity extraction, episodes, mentions
 Sources/GeistCore           Sessions (pi), BrowserHistory, Enrich (GitHub), GraphBuilder, Timeline, Layout, Store
 Sources/geist               the app: GraphView and TimelineView (AppKit canvases), SwiftUI sidebar and panels, CLI
 ```
