@@ -59,6 +59,11 @@ final class GraphModel: ObservableObject {
 
     var later: [GraphNode] { graph.nodes.filter { $0.mark == Mark.later.rawValue } }
 
+    var captureTitle: String {
+        if !accessibility { return "Needs Accessibility" }
+        return capturing ? "Capturing" : "Capture paused"
+    }
+
     var summary: String {
         switch mode {
         case .graph: "\(shown.nodes.count) nodes · \(shown.edges.count) links"

@@ -68,11 +68,11 @@ Agent sessions as bars, screen episodes as a strip, then one row per entity with
 
 ## Config
 
-`$XDG_CONFIG_HOME/geist/config.toml`, by default `~/.config/geist/config.toml`. It is created on first start with every setting and its default as a comment; after that Geist only reads it. An older `config.json` is converted once and kept as `config.old.json`.
+`$XDG_CONFIG_HOME/geist/config.toml`, by default `~/.config/geist/config.toml`. It is created on first start with every setting and its default as a comment. The Settings window (⌘,) changes the common ones in this file and leaves your comments, rules and layout as they are; everything else is edited by hand. An older `config.json` is converted once and kept as `config.old.json`.
 
 It holds the deny lists (apps, window-title words, URL hosts), an optional snapshot allowlist, retention, which sources to read, and the rules below. GitHub lookups try every account `gh` is logged in to.
 
-The app picks up edits within seconds. If the file has a mistake (including an unknown setting), the app keeps the settings it had and says so in the log; `geist status` shows the error.
+The app picks up edits within seconds. If the file has a mistake (including an unknown setting), the app keeps the settings it had and says so in the log; `geist status` and the Settings window show the error.
 
 An app opened from Finder or the Dock does not see variables set in your shell profile, so if you change `XDG_CONFIG_HOME`, set it with `launchctl setenv` too.
 

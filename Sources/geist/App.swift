@@ -9,7 +9,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     var state = AppState.load()
     let recorder: Recorder
     let model: GraphModel
+    let settings: SettingsModel
     var window: NSWindow?
+    private var settingsWindow: NSWindow?
     var statusItem: NSStatusItem?
     var timer: Timer?
     private var beats = 0
@@ -19,6 +21,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     init(store: Store, config: Config) {
         self.store = store
         self.config = config
+        settings = SettingsModel(config: config)
         let model = GraphModel(store: store)
         self.model = model
         recorder = Recorder(store: store, config: config) { [weak model] in
@@ -31,6 +34,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         NSApp.setActivationPolicy(.regular)
         NSApp.mainMenu = Self.mainMenu()
         applyAppearance()
+        settings.onChange = { [weak self] in self?.use($0) }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "point.3.connected.trianglepath.dotted", accessibilityDescription: "Geist")
         item.menu = NSMenu()
@@ -56,21 +60,24 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         do {
             let fresh = try Config.read()
             configProblem = nil
+            if settings.fileProblem != nil { settings.fileProblem = nil }
             guard fresh != config else { return }
-            let isReclassified = fresh.rules != config.rules || fresh.ignore != config.ignore
+            settings.config = fresh
             use(fresh)
             Log.info("config.toml reloaded", "app")
-            if isReclassified { refine() }
         } catch {
             let problem = "\(error)"
             if problem != configProblem { Log.error("config.toml unreadable, keeping the previous settings: \(problem)", "app") }
             configProblem = problem
+            if settings.fileProblem != problem { settings.fileProblem = problem }
         }
     }
 
     private func use(_ fresh: Config) {
+        let isReclassified = fresh.rules != config.rules || fresh.ignore != config.ignore
         config = fresh
         recorder.config = fresh
+        if isReclassified { refine() }
     }
 
     private func tick(refine wantRefine: Bool = false) {
@@ -90,6 +97,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         }
     }
 
+    private var actions: AppActions {
+        AppActions(
+            refresh: { [weak self] in self?.refine() }, togglePause: { [weak self] in self?.togglePause() },
+            grantAccessibility: { [weak self] in self?.grantAccessibility() }, setAppearance: { [weak self] in self?.setAppearance($0) },
+            openSettings: { [weak self] in self?.showSettings() })
+    }
+
     @objc func showWindow() {
         if window == nil {
             let w = NSWindow(
@@ -101,16 +115,32 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
             w.backgroundColor = Theme.canvasNS
-            let actions = AppActions(
-                refresh: { [weak self] in self?.refine() }, togglePause: { [weak self] in self?.togglePause() },
-                grantAccessibility: { [weak self] in self?.grantAccessibility() }, setAppearance: { [weak self] in self?.setAppearance($0) }
-            )
             w.contentView = NSHostingView(rootView: RootView(model: model, actions: actions))
             w.setFrameAutosaveName("GeistGraph")
             if w.frame.origin == .zero { w.center() }
             window = w
         }
         window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc func showSettings() {
+        reloadConfig()
+        if settingsWindow == nil {
+            let w = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 760, height: 640),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            w.title = "Geist Settings"
+            w.isReleasedWhenClosed = false
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
+            w.backgroundColor = Theme.canvasNS
+            w.contentView = NSHostingView(rootView: SettingsView(settings: settings, model: model, actions: actions))
+            w.center()
+            w.setFrameAutosaveName("GeistSettings")
+            settingsWindow = w
+        }
+        settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -154,6 +184,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             i.target = self
         }
         add("Open Geist", #selector(showWindow))
+        add("Settings…", #selector(showSettings))
         menu.addItem(.separator())
         if !AXElement.trusted {
             add("Grant Accessibility to capture the screen…", #selector(grantAccessibility))
@@ -184,6 +215,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         let main = NSMenu()
         let app = NSMenu()
         app.addItem(withTitle: "About Geist", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
         app.addItem(.separator())
         app.addItem(withTitle: "Hide Geist", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Quit Geist", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")

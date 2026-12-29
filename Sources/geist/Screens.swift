@@ -48,6 +48,7 @@ struct AppActions {
     let togglePause: () -> Void
     let grantAccessibility: () -> Void
     let setAppearance: @MainActor (Appearance) -> Void
+    let openSettings: () -> Void
 }
 
 struct AppearanceMenu: View {
@@ -76,6 +77,7 @@ struct Sidebar: View {
                 Spacer()
                 AppearanceMenu(model: model, actions: actions)
                 IconButton(symbol: "arrow.clockwise", help: "Read sessions, history and GitHub now", action: actions.refresh)
+                IconButton(symbol: "gearshape", help: "Settings (⌘,)", action: actions.openSettings)
             }
             .frame(height: Theme.titlebar).padding(.trailing, 8)
             ScrollView {
@@ -160,14 +162,10 @@ struct HiddenList: View {
 struct CaptureStatus: View {
     @ObservedObject var model: GraphModel
     let actions: AppActions
-    private var title: String {
-        if !model.accessibility { return "Needs Accessibility" }
-        return model.capturing ? "Capturing" : "Capture paused"
-    }
     var body: some View {
         HStack(spacing: 8) {
             Circle().fill(model.capturing ? Color.green : Color.orange).frame(width: 7, height: 7)
-            Text(title).font(.system(size: 12)).foregroundStyle(Theme.secondary)
+            Text(model.captureTitle).font(.system(size: 12)).foregroundStyle(Theme.secondary)
             Spacer()
             if !model.accessibility {
                 IconButton(

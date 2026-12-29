@@ -141,7 +141,7 @@ extension Config {
         return "\n[[rules]]\nkind = \(literal(rule.kind))\npattern = \(literal(rule.pattern))\n" + url
     }
 
-    private static func literal(_ value: Any) -> String {
+    static func literal(_ value: Any) -> String {
         switch value {
         case let list as [String]: return "[" + list.map { literal($0) }.joined(separator: ", ") + "]"
         case let text as String: return quoted(text)
