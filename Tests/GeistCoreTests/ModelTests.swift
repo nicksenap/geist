@@ -236,9 +236,24 @@ private struct CameraWorld {
 }
 
 @Test func cameraRunsExactlyWhenItIsAllowedTo() {
-    let failure = Explorer.shortestFailure(CameraStep.allCases, depth: 5) { steps in
-        var world = CameraWorld()
-        return steps.lazy.compactMap { world.take($0) }.first
-    }
+    let failure = Explorer.shortestFailure(CameraStep.allCases, depth: 5, replay: cameraProblem)
     #expect(failure == nil, "\(failure.map(String.init(describing:)) ?? "")")
+}
+
+private func cameraProblem(_ steps: [CameraStep]) -> String? {
+    var world = CameraWorld()
+    return steps.lazy.compactMap { world.take($0) }.first
+}
+
+// MARK: long random runs
+
+@Test func longRandomRunsBreakNothing() throws {
+    let length = 10...60
+    let failures: [String?] = [
+        Explorer.randomFailure(HandFrame.allCases, runs: 300, length: length, replay: gestureProblem)?.description,
+        Explorer.randomFailure(CameraStep.allCases, runs: 300, length: length, replay: cameraProblem)?.description,
+        try Explorer.randomFailure(StoreStep.allCases, runs: 15, length: length, replay: storeProblem)?.description,
+        try Explorer.randomFailure(HistoryStep.allCases, runs: 15, length: length, replay: historyProblem)?.description,
+    ]
+    #expect(failures.compactMap { $0 } == [])
 }
