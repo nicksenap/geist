@@ -17,7 +17,7 @@ private let awkwardLines = [
 
 @Test func anyLineDeltaRestoresTheExactBytes() async {
     let text = pick(awkwardLines).array(of: 0...8)
-    await propertyCheck(count: 2000, input: text, text) { old, new in
+    await propertyCheck(count: Fuzz.runs(2000), input: text, text) { old, new in
         let restored = LineDelta.apply(LineDelta.encode(from: old, to: new), to: old)
         #expect(restored?.map { Array($0.utf8) } == new.map { Array($0.utf8) })
     }
@@ -33,7 +33,7 @@ private let secrets = [
 @Test func aSecretNeverSurvivesMaskingWhateverSurroundsIt() async {
     let around = pick(["", " ", "\n", "key: ", "\"", "(", ")", ",", "日本 ", "é ", "👍 ", "12 ", "password=", "Bearer ", "a b\t"]).array(
         of: 0...4)
-    await propertyCheck(count: 1500, input: around, pick(secrets), around) { before, secret, after in
+    await propertyCheck(count: Fuzz.runs(1500), input: around, pick(secrets), around) { before, secret, after in
         let masked = Mask.apply(before.joined() + " " + secret + " " + after.joined()).0
         #expect(!masked.contains(secret))
     }
@@ -41,7 +41,7 @@ private let secrets = [
 
 @Test func noMixOfSecretsLetsOneThrough() async {
     let words = pick(secrets + ["password = hunter2hunter2", "token: abcdefgh", "hello", "\n", "pwd=", "secret:", "42"]).array(of: 0...6)
-    await propertyCheck(count: 1500, input: words) { words in
+    await propertyCheck(count: Fuzz.runs(1500), input: words) { words in
         let masked = Mask.apply(words.joined(separator: " ")).0
         #expect((secrets + ["hunter2hunter2", "abcdefgh"]).allSatisfy { !masked.contains($0) })
     }
@@ -51,7 +51,7 @@ private let secrets = [
 
 @Test func episodesCoverEveryEventOnceAndNeverOverlap() async {
     let gaps = pick([0, 1, 20, 59, 61, 130, 400, 1500, 1799, 1800, 1801, 5000])
-    await propertyCheck(count: 2000, input: zip(gaps, Gen.int(in: 0...3)).array(of: 1...25)) { steps in
+    await propertyCheck(count: Fuzz.runs(2000), input: zip(gaps, Gen.int(in: 0...3)).array(of: 1...25)) { steps in
         var clock = 1_700_000_000.0
         let events = steps.map { gap, topic in
             clock += Double(gap)
@@ -77,7 +77,8 @@ private let secrets = [
         "https://www.notion.so/acme/Plan-0123456789abcdef0123456789abcdef",
     ]
     let suffix = pick(["", "?x=1", "#comment-3", "?a=b#c"])
-    await propertyCheck(count: 500, input: pick(links), suffix, pick(["", "PR 12", "a - b", "[ENG-9] x"])) { link, suffix, title in
+    let title = pick(["", "PR 12", "a - b", "[ENG-9] x"])
+    await propertyCheck(count: Fuzz.runs(500), input: pick(links), suffix, title) { link, suffix, title in
         let url = link.contains("?") ? link : link + suffix
         let entity = try #require(Extractor.primaryEntity(url: url, title: title))
         let canonical = try #require(entity.url)
@@ -91,7 +92,7 @@ private let secrets = [
         "?thread_ts=",
         "%", "[", " ", "\n", "👍", "ENG-1", "(Channel)", "Alex Kim\n10:02\n", "\u{0}", "https://docs.google.com/document/d/",
     ])
-    await propertyCheck(count: 1500, input: pieces.array(of: 0...10)) { parts in
+    await propertyCheck(count: Fuzz.runs(1500), input: pieces.array(of: 0...10)) { parts in
         let found = Extractor.entities(inText: parts.joined(), bundleID: "slack")
         #expect(Set(found.map(\.entity.key)).count == found.count)
         #expect(found.allSatisfy { !$0.entity.key.isEmpty && !$0.entity.name.isEmpty })
@@ -103,7 +104,9 @@ private let secrets = [
 @Test func layoutStaysFiniteForAnyGraph() async {
     let node = Gen.int(in: -1...12)
     let points = pick([0.0, 1e-9, 5, -300, 1e6])
-    await propertyCheck(count: 300, input: zip(node, node).array(of: 0...30), zip(points, points).array(of: 0...12)) { pairs, start in
+    let pairs = zip(node, node).array(of: 0...30)
+    let start = zip(points, points).array(of: 0...12)
+    await propertyCheck(count: Fuzz.runs(300), input: pairs, start) { pairs, start in
         let known = Dictionary(uniqueKeysWithValues: start.enumerated().map { ($0, ForceLayout.Point($1.0, $1.1)) })
         var layout = ForceLayout(count: 12, links: pairs.map { .init(a: $0.0, b: $0.1, length: 40) }, start: known)
         layout.pin(3, at: .init(7, 7))
@@ -154,7 +157,7 @@ private let seeds = zip(Gen.int(in: 0...6), Gen.int(in: 0...3), Gen.int(in: 0...
 private let marks = Gen.int(in: 0...2).array(of: 9)
 
 @Test func graphIsWellFormed() async {
-    await propertyCheck(count: 1500, input: seeds, marks, Gen.int(in: 0...127)) { seeds, marks, known in
+    await propertyCheck(count: Fuzz.runs(1500), input: seeds, marks, Gen.int(in: 0...127)) { seeds, marks, known in
         var builder = GraphBuilder(inputs(seeds, marks: marks, known: known))
         let graph = builder.build()
         let ids = Set(graph.nodes.map(\.id))
@@ -170,7 +173,7 @@ private let marks = Gen.int(in: 0...2).array(of: 9)
 }
 
 @Test func graphDoesNotDependOnTheOrderOfMentions() async {
-    await propertyCheck(count: 1500, input: seeds, marks, Gen.int(in: 0...127)) { seeds, marks, known in
+    await propertyCheck(count: Fuzz.runs(1500), input: seeds, marks, Gen.int(in: 0...127)) { seeds, marks, known in
         var forward = GraphBuilder(inputs(seeds, marks: marks, known: known))
         var backward = GraphBuilder(inputs(seeds.reversed(), marks: marks, known: known))
         let a = forward.build()
@@ -182,7 +185,7 @@ private let marks = Gen.int(in: 0...2).array(of: 9)
 }
 
 @Test func filteringKeepsRevisitLaterAndIsStable() async {
-    await propertyCheck(count: 1500, input: seeds, marks, Gen.int(in: 0...15)) { seeds, marks, flags in
+    await propertyCheck(count: Fuzz.runs(1500), input: seeds, marks, Gen.int(in: 0...15)) { seeds, marks, flags in
         var builder = GraphBuilder(inputs(seeds, marks: marks, known: 127))
         let graph = builder.build()
         var filter = Graph.Filter()
@@ -197,5 +200,40 @@ private let marks = Gen.int(in: 0...2).array(of: 9)
         let twice = once.filtered(filter)
         #expect(twice.nodes == once.nodes)
         #expect(twice.edges == once.edges)
+    }
+}
+
+// MARK: damaged input
+
+@Test func damagedDeltasAreRejectedNotFatal() async {
+    let pieces = pick(["+", "-", "0", "1", "7", "99999999999999999999", "\t", "\n", "a", "\r", "\u{301}", " "])
+    let lines = pick(awkwardLines).array(of: 0...4)
+    await propertyCheck(count: Fuzz.runs(2000), input: pieces.array(of: 0...12), lines) { delta, old in
+        _ = LineDelta.apply(delta.joined(), to: old)
+    }
+}
+
+@Test func damagedSessionFilesAreReadAsFarAsPossible() async throws {
+    let good = [
+        #"{"type":"session","id":"s1","cwd":"/w","timestamp":"2026-01-01T10:00:00.000Z"}"#,
+        #"{"type":"message","timestamp":"2026-01-01T10:01:00.000Z","message":{"role":"user","content":"see https://github.com/acme/widget/pull/4"}}"#,
+        #"{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","name":"bash","arguments":{"a":[1,null]}}]}}"#,
+    ].joined(separator: "\n")
+    let bytes = Array(good.utf8)
+    let edit = zip(Gen.int(in: 0...(bytes.count - 1)), Gen.int(in: 0...255), Gen.int(in: 0...2))
+    let path = tempDatabase().path + ".jsonl"
+    await propertyCheck(count: Fuzz.runs(500), input: edit.array(of: 0...8)) { edits in
+        var damaged = bytes
+        for (position, byte, action) in edits where position < damaged.count {
+            switch action {
+            case 0: damaged[position] = UInt8(byte)
+            case 1: damaged.remove(at: position)
+            default: damaged.removeLast(min(byte, damaged.count))
+            }
+        }
+        try Data(damaged).write(to: URL(fileURLWithPath: path))
+        let parsed = PiSessions.parse(path: path)
+        #expect(parsed.map { !$0.session.sid.isEmpty && $0.session.turns > 0 } ?? true)
+        if edits.isEmpty { #expect(parsed?.found.count == 1) }
     }
 }

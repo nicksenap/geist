@@ -75,6 +75,8 @@ make check    # swift-format, SwiftLint, tests
 make format   # reformat and apply automatic fixes
 make explore  # tests, with the models below searched one step deeper
 make race     # tests under Thread Sanitizer
+make fuzz     # random tests with 50 times the input; FUZZ=500 for longer
+make full     # all of the above
 ```
 
 Besides example tests there are three kinds that look for cases nobody thought of:

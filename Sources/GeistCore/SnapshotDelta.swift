@@ -28,11 +28,11 @@ public enum LineDelta {
         }
         var out = old
         for o in removes.sorted(by: >) {
-            guard o < out.count else { return nil }
+            guard out.indices.contains(o) else { return nil }
             out.remove(at: o)
         }
         for (o, e) in inserts.sorted(by: { $0.0 < $1.0 }) {
-            guard o <= out.count else { return nil }
+            guard (0...out.count).contains(o) else { return nil }
             out.insert(e, at: o)
         }
         return out

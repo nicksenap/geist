@@ -77,6 +77,7 @@ public struct HandGesture {
         defer { last = grip }
         guard let grip, let last, grip.ids == last.ids else { return nil }
         let pan = CGVector(dx: grip.center.x - last.center.x, dy: grip.center.y - last.center.y)
+        guard hypot(pan.dx, pan.dy) <= Self.maxJump else { return nil }
         let zoom = grip.ids.count == 2 ? grip.spread / last.spread : 1
         return HandMotion(pan: pan, zoom: zoom, anchor: grip.center)
     }
