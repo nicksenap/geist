@@ -34,17 +34,13 @@ private func ev(_ minutesAgo: Double, _ app: String, _ title: String, _ url: Str
     #expect(dm?.key == "person:alex kim")
 }
 
-@Test func jiraKeysButNotAcronyms() {
-    #expect(Extractor.jiraKey(in: "see PROJ-1234 for details") == "PROJ-1234")
-    #expect(Extractor.jiraKey(in: "fixed CVE-2026 and UTF-8") == nil)
-    #expect(Extractor.jiraKey(in: "Astra refused. GLM-5.3 analyzed it.") == nil)
-    #expect(Extractor.jiraKey(in: "ran it on GLM-5 and Claude-4 and GPT-5") == nil)
-    #expect(Extractor.jiraKey(in: "see NEOS-75 then GLM-5.3") == "NEOS-75")
-    #expect(
-        Extractor.entities(inText: "A LinkedIn post: GLM-5.3 analyzed the script; ticket DATA-412 tracks it", bundleID: "com.google.Chrome")
-            .map(\.entity.key) == ["jira:DATA-412"])
-    #expect(
-        Extractor.primaryEntity(url: "https://acme.atlassian.net/browse/PROJ-1234", title: "[PROJ-1234] Slow sync - Jira")?.kind == .ticket)
+@Test func ticketsNeedALinkOrARule() {
+    let text = "RTX-3080, GLM-5.3 and DATA-412, see https://acme.atlassian.net/browse/PROJ-1234"
+    #expect(Extractor.entities(inText: text, bundleID: "").map(\.entity.key) == ["jira:PROJ-1234"])
+    #expect(Extractor.primaryEntity(url: "https://shop.example/gpu", title: "RTX-3080 deals") == nil)
+    let page = Extractor.primaryEntity(url: "https://acme.atlassian.net/browse/PROJ-1234", title: "[PROJ-1234] Slow sync - Jira")
+    #expect(page?.kind == .ticket)
+    #expect(page?.name == "[PROJ-1234] Slow sync")
 }
 
 @Test func textEntitiesFindRefsAndSlackSenders() {
@@ -135,6 +131,7 @@ private func ev(_ minutesAgo: Double, _ app: String, _ title: String, _ url: Str
 @Test func textOnlyEntityNeedsTwoScreensToBeConfirmed() throws {
     let s = try tempStore()
     let now = Date()
+    let tickets = Classifier(rules: [Rule(kind: "ticket", pattern: #"\bDATA-\d+"#)], ignore: [])
     for i in 0..<4 {
         try s.insertIfChanged(
             Snapshot(
@@ -142,8 +139,8 @@ private func ev(_ minutesAgo: Double, _ app: String, _ title: String, _ url: Str
                 windowTitle: "Feed | LinkedIn",
                 url: "https://www.linkedin.com/feed/", text: "post \(i): tracked in DATA-412, see the thread", hash: "h\(i)"))
     }
-    _ = try Refiner.refreshEntities(store: s, now: now)
-    let t = try s.entity(key: "jira:DATA-412")!
+    _ = try Refiner.refreshEntities(store: s, now: now, using: tickets)
+    let t = try s.entity(key: "ticket:DATA-412")!
     #expect(t.mentionCount == 4)
     #expect(try s.distinctScreens(entityID: t.id!) == 1)
     #expect(try s.confirmed(t) == false)
@@ -152,7 +149,7 @@ private func ev(_ minutesAgo: Double, _ app: String, _ title: String, _ url: Str
             ts: now.addingTimeInterval(1200), app: "Slack", bundleID: "com.tinyspeck.slackmacgap",
             windowTitle: "data (Channel) - Acme - Slack",
             url: nil, text: "DATA-412 is merged", hash: "s1"))
-    _ = try Refiner.refreshEntities(store: s, now: now.addingTimeInterval(1300))
+    _ = try Refiner.refreshEntities(store: s, now: now.addingTimeInterval(1300), using: tickets)
     #expect(try s.distinctScreens(entityID: t.id!) == 2)
     #expect(try s.confirmed(t))
 }

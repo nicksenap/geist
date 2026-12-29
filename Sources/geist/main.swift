@@ -29,7 +29,8 @@ struct Ingest: ParsableCommand {
         abstract: "One pass without the app: episodes and entities from what was captured, agent sessions, GitHub titles.")
     func run() throws {
         let store = try Store()
-        let config = Config.load()
+        let config = try Config.read()
+        for problem in config.classifier.problems { out("config     \(problem)") }
         let r = try Refiner.run(store: store, config: config, enrichLimit: 60, waiting: true)
         var looked = r.enriched
         var pending = config.githubLookup ? try store.pendingLookups() : 0
@@ -50,6 +51,9 @@ struct Status: ParsableCommand {
         let s = try store.stats()
         let m = try store.memoryStats()
         out("data       \(Config.dir.path)  (\(s.dbBytes / 1024) KB)")
+        let config = try Config.read()
+        out("config     \(Config.configPath.path)  (\(config.rules.count) rules, \(config.ignore.count) ignored)")
+        for problem in config.classifier.problems { out("           \(problem)") }
         out("screen     \(s.focus) focus events, \(s.snapshots) snapshots, \(m.episodes) episodes")
         out("sessions   \(try store.sessions().count)")
         out("graph      \(m.entities) entities, \(m.mentions) mentions")

@@ -10,11 +10,13 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.5.0"),
+        .package(url: "https://github.com/dduan/TOMLDecoder", from: "0.4.5"),
         .package(url: "https://github.com/x-sheep/swift-property-based", from: "2.1.0"),
     ],
     targets: [
         .target(
             name: "GeistCore",
+            dependencies: [.product(name: "TOMLDecoder", package: "TOMLDecoder")],
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
         .executableTarget(

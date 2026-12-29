@@ -42,7 +42,7 @@ geist render --timeline --days 3 --out days.png
 | Pull request, issue | GitHub links and `owner/repo#12` references; title and state looked up with `gh` |
 | Repo | links, the session's working directory, and the repo of every PR and issue |
 | Slack thread, channel | permalinks (`…slack.com/archives/C…/p…`), and channels open in the browser |
-| Doc, email, ticket, person | Notion and Google Docs links, Gmail conversations, Linear and Jira issues, Slack senders |
+| Doc, email, ticket, person | Notion and Google Docs links, Gmail conversations, links to Linear and Jira issues, Slack senders; anything else through [your own rules](#rules) |
 
 | Edge | Means |
 |---|---|
@@ -64,9 +64,43 @@ Agent sessions as bars, screen episodes as a strip, then one row per entity with
 
 ## Data
 
-`~/Library/Application Support/Geist/`: `geist.db` (SQLite), `config.json`, `geist.log`. `GEIST_HOME` points it elsewhere.
+`~/Library/Application Support/Geist/` has `geist.db` (SQLite), `state.json` (appearance, whether capture is paused) and `geist.log`. `GEIST_HOME` puts these and the config in one folder of your choice.
 
-`config.json` holds the deny lists (apps, window-title words, URL hosts), an optional snapshot allowlist (empty = every app), retention (0 = keep forever), `piSessionsDir`, `browserHistory`, `githubLookup` and `appearance` (`system`, `light` or `dark`; also in the View menu and at the top of the sidebar). GitHub lookups try every account `gh` is logged in to.
+## Config
+
+`$XDG_CONFIG_HOME/geist/config.toml`, by default `~/.config/geist/config.toml`. It is created on first start with every setting and its default as a comment; after that Geist only reads it. An older `config.json` is converted once and kept as `config.old.json`.
+
+It holds the deny lists (apps, window-title words, URL hosts), an optional snapshot allowlist, retention, which sources to read, and the rules below. GitHub lookups try every account `gh` is logged in to.
+
+The app picks up edits within seconds. If the file has a mistake (including an unknown setting), the app keeps the settings it had and says so in the log; `geist status` shows the error.
+
+An app opened from Finder or the Dock does not see variables set in your shell profile, so if you change `XDG_CONFIG_HOME`, set it with `launchctl setenv` too.
+
+### Rules
+
+Geist recognises links to the sites in the table above. Ticket numbers and other names that are only text are not guessed (`RTX-3080` looks just like one); say what they look like with `rules`, and drop what you never want to see with `ignore`:
+
+```toml
+ignore = ['^github:acme/sandbox', '^person:']
+
+[[rules]]
+kind = "ticket"
+pattern = '\b(ENG-\d+)\b'
+url = "https://linear.app/acme/issue/$1"
+
+[[rules]]
+kind = "doc"
+pattern = 'https://wiki\.acme\.com/page/(\w+)'
+```
+
+- `pattern` is a regular expression ([ICU syntax](https://unicode-org.github.io/icu/userguide/strings/regexp.html); in single quotes backslashes need no doubling), searched in page URLs, page titles, screen text and agent sessions. The first group, or the whole match without one, is the name; the node's id is `kind:name`.
+- `kind` is one of `pr`, `issue`, `repo`, `ticket`, `doc`, `email`, `thread`, `channel`, `person`.
+- `url` is optional; `$1` is the first group. A match in plain text without a `url` shows up once it was seen in two places.
+- `[[rules]]` go at the end of the file: TOML reads any setting below one as part of that rule.
+- The first matching rule wins, and a rule that matches a URL wins over the built-in sites. Titles are only searched on pages nothing else recognises.
+- `ignore` is matched against node ids, such as `github:acme/widget#12` or `slack:C123`, including built-in ones.
+
+Changing either one classifies everything already collected again. `geist status` lists rules that do not compile.
 
 ## Development
 

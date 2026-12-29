@@ -1,10 +1,6 @@
 import Foundation
 
-public enum Appearance: String, Codable, Sendable, CaseIterable {
-    case system, light, dark
-}
-
-public struct Config: Codable, Sendable {
+public struct Config: Decodable, Sendable, Equatable {
     public var snapshotAllowlist: [String] = []
     public var denylist: [String] = [
         "com.1password.1password", "com.agilebits.onepassword7",
@@ -15,7 +11,6 @@ public struct Config: Codable, Sendable {
         "accounts.google.com", "login.microsoftonline.com", "1password.com", "bitwarden.com", "paypal.com", "stripe.com/dashboard",
     ]
     public var maskSecrets: Bool = true
-    public var pausedUntil: Date?
     public var snapshotIntervalSeconds: Double = 5
     public var snapshotEnabled: Bool = true
     public var focusLogEnabled: Bool = true
@@ -26,7 +21,16 @@ public struct Config: Codable, Sendable {
     public var piSessionsDir: String = "~/.pi/agent/sessions"
     public var browserHistory: Bool = true
     public var githubLookup: Bool = true
-    public var appearance: Appearance = .system
+    public var rules: [Rule] = []
+    public var ignore: [String] = []
+
+    public var classifier: Classifier { Classifier(rules: rules, ignore: ignore) }
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case snapshotAllowlist, denylist, denyTitlePatterns, denyHosts, maskSecrets, snapshotIntervalSeconds, snapshotEnabled
+        case focusLogEnabled, maxVisibleTextBytes, maxNodes, retainFocusDays, retainSnapshotDays, piSessionsDir, browserHistory
+        case githubLookup, rules, ignore
+    }
 
     public init() {}
 
@@ -38,7 +42,6 @@ public struct Config: Codable, Sendable {
         denyTitlePatterns = try c.decodeIfPresent([String].self, forKey: .denyTitlePatterns) ?? d.denyTitlePatterns
         denyHosts = try c.decodeIfPresent([String].self, forKey: .denyHosts) ?? d.denyHosts
         maskSecrets = try c.decodeIfPresent(Bool.self, forKey: .maskSecrets) ?? d.maskSecrets
-        pausedUntil = try c.decodeIfPresent(Date.self, forKey: .pausedUntil)
         snapshotIntervalSeconds = try c.decodeIfPresent(Double.self, forKey: .snapshotIntervalSeconds) ?? d.snapshotIntervalSeconds
         snapshotEnabled = try c.decodeIfPresent(Bool.self, forKey: .snapshotEnabled) ?? d.snapshotEnabled
         focusLogEnabled = try c.decodeIfPresent(Bool.self, forKey: .focusLogEnabled) ?? d.focusLogEnabled
@@ -49,39 +52,8 @@ public struct Config: Codable, Sendable {
         piSessionsDir = try c.decodeIfPresent(String.self, forKey: .piSessionsDir) ?? d.piSessionsDir
         browserHistory = try c.decodeIfPresent(Bool.self, forKey: .browserHistory) ?? d.browserHistory
         githubLookup = try c.decodeIfPresent(Bool.self, forKey: .githubLookup) ?? d.githubLookup
-        appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? d.appearance
-    }
-
-    public static var dir: URL {
-        let d: URL
-        if let home = ProcessInfo.processInfo.environment["GEIST_HOME"], !home.isEmpty {
-            d = URL(fileURLWithPath: (home as NSString).expandingTildeInPath, isDirectory: true)
-        } else {
-            d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(
-                "Geist", isDirectory: true)
-        }
-        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-        return d
-    }
-    public static var dbPath: URL { dir.appendingPathComponent("geist.db") }
-    public static var configPath: URL { dir.appendingPathComponent("config.json") }
-
-    public static func load() -> Config {
-        guard let data = try? Data(contentsOf: configPath) else {
-            let c = Config()
-            try? c.save()
-            return c
-        }
-        do { return try JSONDecoder().decode(Config.self, from: data) } catch {
-            Log.error("config.json unreadable (\(error)); using defaults without overwriting", "config")
-            return Config()
-        }
-    }
-
-    public func save() throws {
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try enc.encode(self).write(to: Config.configPath)
+        rules = try c.decodeIfPresent([Rule].self, forKey: .rules) ?? d.rules
+        ignore = try c.decodeIfPresent([String].self, forKey: .ignore) ?? d.ignore
     }
 
     public func isDenied(bundleID: String, title: String, url: String? = nil) -> Bool {
@@ -92,11 +64,6 @@ public struct Config: Codable, Sendable {
             let hostPath = host + u.path.lowercased()
             if denyHosts.contains(where: { host == $0 || host.hasSuffix("." + $0) || hostPath.hasPrefix($0) }) { return true }
         }
-        return false
-    }
-
-    public var isPaused: Bool {
-        if let p = pausedUntil { return p > Date() }
         return false
     }
 }

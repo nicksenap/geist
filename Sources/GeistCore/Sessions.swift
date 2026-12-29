@@ -28,9 +28,9 @@ public enum PiSessions {
 
     static let iso = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 
-    public static func parse(path: String) -> Parsed? {
+    public static func parse(path: String, using classifier: Classifier = .builtIn) -> Parsed? {
         guard let data = FileManager.default.contents(atPath: path) else { return nil }
-        var parser = SessionParser()
+        var parser = SessionParser(classifier: classifier)
         for line in data.split(separator: UInt8(ascii: "\n")) {
             guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
             parser.read(object)
@@ -91,18 +91,19 @@ public enum PiSessions {
                 try store.setState("sessions.parser", parserVersion)
             }
         }
+        let classifier = config.classifier
         let known = try store.sessionStamps()
         var sessions = 0
         var mentions = 0
         var repos: [String: [Entity]] = [:]
         for path in files(in: config.piSessionsDir) {
             guard let stamp = FileStamp(path: path), known[path].map({ !stamp.matches($0) }) ?? true else { continue }
-            guard let parsed = parse(path: path) else {
+            guard let parsed = parse(path: path, using: classifier) else {
                 try store.stampSession(path: path, mtime: stamp.mtime, size: stamp.size)
                 continue
             }
             let cwd = parsed.session.cwd
-            let checkedOut = repos[cwd] ?? PiSessions.repos(at: cwd)
+            let checkedOut = repos[cwd] ?? PiSessions.repos(at: cwd).filter { !classifier.isIgnored($0.key) }
             repos[cwd] = checkedOut
             mentions += try store.transaction { try record(parsed, repos: checkedOut, stamp: stamp, in: store) }
             sessions += 1
@@ -150,6 +151,7 @@ struct FileStamp {
 }
 
 struct SessionParser {
+    private let classifier: Classifier
     private var sid = ""
     private var cwd = ""
     private var title = ""
@@ -158,6 +160,8 @@ struct SessionParser {
     private var end: Date?
     private var found: [(entity: Entity, context: String?, ts: Date)] = []
     private var seen = Set<String>()
+
+    init(classifier: Classifier) { self.classifier = classifier }
 
     mutating func read(_ object: [String: Any]) {
         let ts = (object["timestamp"] as? String).flatMap { try? PiSessions.iso.parse($0) }
@@ -182,7 +186,8 @@ struct SessionParser {
             turns += 1
             if title.isEmpty { title = Self.firstLine(of: text) }
         }
-        for item in Extractor.entities(inText: text, bundleID: "") where item.entity.url != nil {
+        let items = Extractor.entities(inText: text, bundleID: "", using: classifier)
+        for item in items where item.isFromRule || item.entity.url != nil {
             guard seen.insert(item.entity.key).inserted else { continue }
             found.append((item.entity, item.context, ts ?? start ?? Date()))
         }

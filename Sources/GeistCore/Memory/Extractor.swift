@@ -4,6 +4,7 @@ public enum Extractor {
     public struct Found {
         public var entity: Entity
         public var context: String?
+        public var isFromRule = false
     }
 
     struct Page {
@@ -33,11 +34,17 @@ public enum Extractor {
 
     // MARK: URL → entity
 
-    public static func primaryEntity(url: String, title: String) -> Entity? {
+    public static func primaryEntity(url: String, title: String, using classifier: Classifier = .builtIn) -> Entity? {
         guard let page = Page(url: url, title: title) else { return nil }
-        if let known = siteEntity(page) { return known.entity }
-        guard let jira = jiraKey(in: url) ?? jiraKey(in: title) else { return nil }
-        return page.entity(.ticket, "jira:\(jira)", prTitle(title) ?? jira)
+        let entity = ruleEntity(page, classifier) ?? siteEntity(page).map(\.entity) ?? classifier.firstEntity(in: title)
+        return entity.flatMap { classifier.isIgnored($0.key) ? nil : $0 }
+    }
+
+    private static func ruleEntity(_ page: Page, _ classifier: Classifier) -> Entity? {
+        guard var entity = classifier.firstEntity(in: page.url) else { return nil }
+        entity.name = prTitle(page.title) ?? entity.name
+        entity.url = entity.url ?? page.url
+        return entity
     }
 
     private struct Match {
@@ -52,7 +59,7 @@ public enum Extractor {
         case "linear.app": return linear(page).map { Match(entity: $0) }
         case "docs.google.com": return googleDoc(page).map { Match(entity: $0) }
         case "www.notion.so", "notion.so": return notion(page).map { Match(entity: $0) }
-        default: return slackArchive(page).map { Match(entity: $0) }
+        default: return (slackArchive(page) ?? jira(page)).map { Match(entity: $0) }
         }
     }
 
@@ -113,6 +120,11 @@ public enum Extractor {
         return page.entity(.thread, "slack:\(channel)/\(ts)", "Slack thread " + ts, url: permalink)
     }
 
+    private static func jira(_ page: Page) -> Entity? {
+        guard page.host.hasSuffix(".atlassian.net"), page.parts.count >= 2, page.parts[0] == "browse" else { return nil }
+        return page.entity(.ticket, "jira:\(page.parts[1])", prTitle(page.title) ?? page.parts[1])
+    }
+
     private static func linear(_ page: Page) -> Entity? {
         guard page.parts.count >= 3, page.parts[1] == "issue" else { return nil }
         return page.entity(.ticket, "linear:\(page.parts[2])", prTitle(page.title) ?? page.parts[2])
@@ -137,30 +149,14 @@ public enum Extractor {
         return short.count < 4 ? nil : short
     }
 
-    static let jiraRe = NSRegularExpression.compiled(#"\b([A-Z][A-Z0-9]{1,9}-\d{1,6})\b(?!\.\d)"#)
-    static let notTickets: Set<String> = [
-        "UTF", "SHA", "ISO", "AES", "GPT", "RFC", "MD", "CVE", "COVID", "HTTP", "TLS", "SSL", "RSA", "X", "B", "A", "E", "C", "S", "T", "M",
-        "GPL", "LGPL", "AGPL", "GLM", "LLAMA", "QWEN", "CLAUDE", "GEMINI", "MISTRAL", "DEEPSEEK", "PHI", "GEMMA", "YI", "GROK", "O", "SD",
-        "DALL", "OPUS", "SONNET", "HAIKU", "MACOS", "IOS", "WWDC", "ARM", "X86", "USB", "PCIE", "DDR", "WIFI", "IPV", "VPN", "CPU", "GPU",
-        "ECMA", "IEEE", "ANSI", "EN", "DIN", "ERR", "EXIT", "STEP", "PART", "PAGE", "ROUND", "DAY", "WEEK", "Q", "H", "FY", "V",
-    ]
-
-    static func jiraKey(in text: String) -> String? {
-        guard let match = jiraRe.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
-            let range = Range(match.range(at: 1), in: text)
-        else { return nil }
-        let key = String(text[range])
-        let prefix = String(key.prefix { $0 != "-" })
-        return notTickets.contains(prefix) || prefix.count < 2 ? nil : key
-    }
-
     // MARK: text → entities (conservative)
 
     static let ghRefRe = NSRegularExpression.compiled(#"\b([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+)#(\d+)\b"#)
     static let prUrlRe = NSRegularExpression.compiled(#"https://github\.com/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+/(?:pull|issues)/\d+"#)
     static let linkHosts = [
         #"[a-z0-9-]+\.slack\.com/archives/"#, #"(?:www\.)?notion\.so/"#, #"linear\.app/[^/\s]+/issue/"#,
-        #"docs\.google\.com/(?:document|spreadsheets|presentation)/d/"#, #"mail\.google\.com/mail/"#,
+        #"[a-z0-9-]+\.atlassian\.net/browse/"#, #"docs\.google\.com/(?:document|spreadsheets|presentation)/d/"#,
+        #"mail\.google\.com/mail/"#,
     ]
     static let linkRe = NSRegularExpression.compiled("https://(?:" + linkHosts.joined(separator: "|") + #")[^\s<>"'`)\]\\]+"#)
     static let slackMentionRe = NSRegularExpression.compiled(#"(?m)^([A-Z][a-z]+(?: [A-Z][a-z]+)?)\n\d{1,2}:\d{2}(?: [AP]M)?$"#)
@@ -168,10 +164,12 @@ public enum Extractor {
     private struct Scan {
         let text: NSString
         let range: NSRange
+        let classifier: Classifier
         var found: [Found] = []
         var seen = Set<String>()
 
-        init(_ text: String) {
+        init(_ text: String, _ classifier: Classifier) {
+            self.classifier = classifier
             self.text = text as NSString
             range = NSRange(location: 0, length: min(self.text.length, 20_000))
         }
@@ -180,28 +178,30 @@ public enum Extractor {
             pattern.matches(in: text as String, range: range)
         }
 
-        mutating func add(_ entity: Entity, at match: NSRange, after: Int = 80) {
-            guard seen.insert(entity.key).inserted else { return }
-            found.append(Found(entity: entity, context: snippet(text, match, after: after)))
+        mutating func add(_ entity: Entity, at match: NSRange, after: Int = 80, isFromRule: Bool = false) {
+            guard !classifier.isIgnored(entity.key), seen.insert(entity.key).inserted else { return }
+            found.append(Found(entity: entity, context: snippet(text, match, after: after), isFromRule: isFromRule))
         }
     }
 
-    public static func entities(inText text: String, bundleID: String) -> [Found] {
-        var scan = Scan(text)
+    public static func entities(inText text: String, bundleID: String, using classifier: Classifier = .builtIn) -> [Found] {
+        var scan = Scan(text, classifier)
+        addRuleMatches(&scan)
         addLinks(&scan)
         addReferences(&scan)
-        addTickets(&scan)
         if bundleID.contains("slack") || text.contains("(Channel)") { addSlackSenders(&scan) }
         return scan.found
     }
 
     private static func addLinks(_ scan: inout Scan) {
         for match in scan.matches(prUrlRe) {
-            if let entity = primaryEntity(url: scan.text.substring(with: match.range), title: "") { scan.add(entity, at: match.range) }
+            if let entity = primaryEntity(url: scan.text.substring(with: match.range), title: "", using: scan.classifier) {
+                scan.add(entity, at: match.range)
+            }
         }
         for match in scan.matches(linkRe) {
             let url = scan.text.substring(with: match.range).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:"))
-            guard var entity = primaryEntity(url: url, title: "") else { continue }
+            guard var entity = primaryEntity(url: url, title: "", using: scan.classifier) else { continue }
             if entity.name.isEmpty { entity.name = linkName(url, kind: entity.kind) }
             scan.add(entity, at: match.range)
         }
@@ -218,10 +218,11 @@ public enum Extractor {
         }
     }
 
-    private static func addTickets(_ scan: inout Scan) {
-        for match in scan.matches(jiraRe) {
-            let key = scan.text.substring(with: match.range(at: 1))
-            if jiraKey(in: key) != nil { scan.add(Entity(kind: .ticket, key: "jira:\(key)", name: key), at: match.range) }
+    private static func addRuleMatches(_ scan: inout Scan) {
+        for rule in scan.classifier.rules {
+            for match in scan.matches(rule.pattern) {
+                if let entity = rule.entity(match, in: scan.text as String) { scan.add(entity, at: match.range, isFromRule: true) }
+            }
         }
     }
 

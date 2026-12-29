@@ -35,36 +35,51 @@ public enum Refiner {
     }
 
     @discardableResult
-    public static func refreshEntities(store: Store, now: Date = Date()) throws -> Int {
-        let sinceTs = Double(try store.state("entities.since") ?? "0") ?? 0
-        let since = Date(timeIntervalSince1970: sinceTs)
+    public static func refreshEntities(store: Store, now: Date = Date(), using classifier: Classifier = .builtIn) throws -> Int {
+        let since = Date(timeIntervalSince1970: Double(try store.state("entities.since") ?? "0") ?? 0)
         var new = 0
-        func record(_ e: Entity, kind: Kind, ref: Int64, ts: Date, ctx: String?) throws {
-            var ent = e
-            ent.firstSeen = ts
-            ent.lastSeen = ts
-            let isNew = try store.transaction {
-                let id = try store.upsert(ent)
-                return try store.mention(Mention(entityID: id, kind: kind, refID: ref, ts: ts, context: ctx))
-            }
-            if isNew { new += 1 }
+        for event in try store.timeline(since: since, until: now, limit: 20_000, ascending: true) {
+            for sighting in Sighting.all(in: event, using: classifier) where try store.record(sighting) { new += 1 }
         }
-        for f in try store.timeline(since: since, until: now, limit: 20_000, ascending: true) where f.windowTitle != "[redacted]" {
-            guard let id = f.id, let u = f.url, let e = Extractor.primaryEntity(url: u, title: f.windowTitle) else { continue }
-            try record(e, kind: .focus, ref: id, ts: f.ts, ctx: Segmenter.cleanTitle(f.windowTitle))
-        }
-        for s in try store.snapshots(since: since, limit: 5000) where s.windowTitle != "[redacted]" {
-            guard let id = s.id else { continue }
-            if let u = s.url, let e = Extractor.primaryEntity(url: u, title: s.windowTitle) {
-                try record(e, kind: .snapshot, ref: id, ts: s.ts, ctx: Segmenter.cleanTitle(s.windowTitle))
-            }
-            for f in Extractor.entities(inText: s.text, bundleID: s.bundleID) {
-                try record(f.entity, kind: .snapshot, ref: id, ts: s.ts, ctx: f.context)
-            }
+        for snapshot in try store.snapshots(since: since, limit: 5000) {
+            for sighting in Sighting.all(in: snapshot, using: classifier) where try store.record(sighting) { new += 1 }
         }
         try store.setState("entities.since", String(now.timeIntervalSince1970 - 1))
         if new > 0 { Log.info("entities: +\(new) mentions", "refine") }
         return new
+    }
+
+    // MARK: rules changed
+
+    private static let pageSize = 500
+
+    @discardableResult
+    static func reclassify(store: Store, using classifier: Classifier) throws -> Bool {
+        guard try store.state("classifier") != classifier.fingerprint else { return false }
+        for problem in classifier.problems { Log.error("config.toml \(problem)", "config") }
+        try redo(.focus, store, read: store.focusEvents, id: \.id) { Sighting.all(in: $0, using: classifier) }
+        try redo(.snapshot, store, read: store.snapshots, id: \.id) { Sighting.all(in: $0, using: classifier) }
+        try redo(.visit, store, read: store.visits, id: \.id) { Sighting.all(in: $0, using: classifier) }
+        try store.transaction {
+            try store.forgetEntities(where: classifier.isIgnored)
+            try store.rereadSessions()
+            try store.recountMentions()
+            try store.setState("classifier", classifier.fingerprint)
+        }
+        Log.info("classified everything again with \(classifier.rules.count) rules", "refine")
+        return true
+    }
+
+    private static func redo<Row>(
+        _ kind: Kind, _ store: Store, read: (Int64, Int) throws -> [Row], id: (Row) -> Int64?, sightings: (Row) -> [Sighting]
+    ) throws {
+        var cursor: Int64 = 0
+        while true {
+            let page = try read(cursor, pageSize)
+            guard let first = page.first.flatMap(id), let last = page.last.flatMap(id) else { return }
+            try store.replaceMentions(kind, from: first, through: last, with: page.flatMap(sightings))
+            cursor = last
+        }
     }
 
     public struct Result: Sendable {
@@ -72,7 +87,8 @@ public enum Refiner {
         public var mentions = 0
         public var sessions = 0
         public var enriched = 0
-        public var changed: Bool { episodes + mentions + sessions + enriched > 0 }
+        public var isReclassified = false
+        public var changed: Bool { isReclassified || episodes + mentions + sessions + enriched > 0 }
     }
 
     @discardableResult
@@ -88,7 +104,9 @@ public enum Refiner {
     static func pass(store: Store, config: Config, bus: EventBus? = nil, enrichLimit: Int = 40) throws -> Result {
         var result = Result()
         result.episodes = try refreshEpisodes(store: store, bus: bus)
-        result.mentions = try refreshEntities(store: store)
+        let classifier = config.classifier
+        result.isReclassified = try reclassify(store: store, using: classifier)
+        result.mentions = try refreshEntities(store: store, using: classifier)
         let sessions = try PiSessions.ingest(store: store, config: config)
         let history = try BrowserHistory.ingest(store: store, config: config)
         result.sessions = sessions.sessions

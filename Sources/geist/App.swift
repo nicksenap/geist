@@ -6,12 +6,14 @@ import SwiftUI
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
     let store: Store
     var config: Config
+    var state = AppState.load()
     let recorder: Recorder
     let model: GraphModel
     var window: NSWindow?
     var statusItem: NSStatusItem?
     var timer: Timer?
     private var beats = 0
+    private var configProblem: String?
     var initialSelection: String?
 
     init(store: Store, config: Config) {
@@ -22,6 +24,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         recorder = Recorder(store: store, config: config) { [weak model] in
             DispatchQueue.main.async { MainActor.assumeIsolated { model?.reload() } }
         }
+        recorder.isPaused = state.isPaused
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -45,14 +48,36 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 
     private func beat() {
         beats += 1
+        reloadConfig()
         tick(refine: beats % 24 == 0)
+    }
+
+    private func reloadConfig() {
+        do {
+            let fresh = try Config.read()
+            configProblem = nil
+            guard fresh != config else { return }
+            let isReclassified = fresh.rules != config.rules || fresh.ignore != config.ignore
+            use(fresh)
+            Log.info("config.toml reloaded", "app")
+            if isReclassified { refine() }
+        } catch {
+            let problem = "\(error)"
+            if problem != configProblem { Log.error("config.toml unreadable, keeping the previous settings: \(problem)", "app") }
+            configProblem = problem
+        }
+    }
+
+    private func use(_ fresh: Config) {
+        config = fresh
+        recorder.config = fresh
     }
 
     private func tick(refine wantRefine: Bool = false) {
         let trusted = AXElement.trusted
         if trusted, !recorder.isRunning { recorder.start() }
         model.accessibility = trusted
-        model.capturing = trusted && recorder.isRunning && !recorder.config.isPaused
+        model.capturing = trusted && recorder.isRunning && !recorder.isPaused
         if wantRefine, !model.capturing { refine() }
     }
 
@@ -98,13 +123,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     // MARK: appearance
 
     private func applyAppearance() {
-        NSApp.appearance = config.appearance.native
-        model.appearance = config.appearance
+        NSApp.appearance = state.appearance.native
+        model.appearance = state.appearance
     }
 
     private func setAppearance(_ appearance: Appearance) {
-        config.appearance = appearance
-        do { try config.save() } catch { Log.error("saving the appearance failed: \(error)", "app") }
+        state.appearance = appearance
+        do { try state.save() } catch { Log.error("saving the appearance failed: \(error)", "app") }
         applyAppearance()
     }
 
@@ -115,7 +140,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(chooseAppearance) {
-            item.state = item.representedObject as? String == config.appearance.rawValue ? .on : .off
+            item.state = item.representedObject as? String == state.appearance.rawValue ? .on : .off
         }
         return true
     }
@@ -132,7 +157,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         menu.addItem(.separator())
         if !AXElement.trusted {
             add("Grant Accessibility to capture the screen…", #selector(grantAccessibility))
-        } else if recorder.config.isPaused {
+        } else if recorder.isPaused {
             add("Resume capture", #selector(togglePause))
         } else {
             add("Pause capture", #selector(togglePause))
@@ -147,9 +172,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
     @objc func togglePause() {
-        config.pausedUntil = config.isPaused ? nil : .distantFuture
-        try? config.save()
-        recorder.config = config
+        state.pausedUntil = state.isPaused ? nil : .distantFuture
+        do { try state.save() } catch { Log.error("saving the pause failed: \(error)", "app") }
+        recorder.isPaused = state.isPaused
         tick()
     }
     @objc func refreshNow() { refine() }

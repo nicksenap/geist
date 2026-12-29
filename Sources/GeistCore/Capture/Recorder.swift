@@ -5,6 +5,7 @@ import os
 @MainActor
 public final class Recorder {
     public var config: Config
+    public var isPaused = false
     public private(set) var isRunning = false
     private let worker: RecorderWorker
     private var tick: Timer?
@@ -33,7 +34,7 @@ public final class Recorder {
     }
 
     private func step() {
-        if !config.isPaused { worker.step(config) }
+        if !isPaused { worker.step(config) }
     }
 }
 

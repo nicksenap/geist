@@ -67,6 +67,7 @@ public enum BrowserHistory {
         visits: Int, mentions: Int
     ) {
         guard config.browserHistory else { return (0, 0) }
+        let classifier = config.classifier
         var visits = 0
         var mentions = 0
         for p in profiles ?? BrowserHistory.profiles() {
@@ -77,7 +78,7 @@ public enum BrowserHistory {
                 return !config.isDenied(bundleID: "", title: v.title, url: v.url) && !host.isEmpty
             }
             mentions += try store.transaction {
-                let added = try record(kept, in: store)
+                let added = try record(kept, in: store, using: classifier)
                 if r.cursor != 0 { try store.setState(key, String(r.cursor)) }
                 return added
             }
@@ -87,15 +88,12 @@ public enum BrowserHistory {
         return (visits, mentions)
     }
 
-    private static func record(_ visits: [Visit], in store: Store) throws -> Int {
+    private static func record(_ visits: [Visit], in store: Store, using classifier: Classifier) throws -> Int {
         var mentions = 0
-        for (v, id) in zip(visits, try store.insert(visits)) {
-            guard var e = Extractor.primaryEntity(url: v.url, title: v.title) else { continue }
-            e.firstSeen = v.ts
-            e.lastSeen = v.ts
-            let eid = try store.upsert(e)
-            let mention = Mention(entityID: eid, kind: .visit, refID: id, ts: v.ts, context: Segmenter.cleanTitle(v.title))
-            if try store.mention(mention) { mentions += 1 }
+        for (visit, id) in zip(visits, try store.insert(visits)) {
+            var stored = visit
+            stored.id = id
+            for sighting in Sighting.all(in: stored, using: classifier) where try store.record(sighting) { mentions += 1 }
         }
         return mentions
     }
@@ -127,14 +125,18 @@ extension Store {
         try sync {
             try rows(
                 "SELECT id,ts,url,title,profile FROM visits WHERE ts>=? AND ts<=? ORDER BY ts LIMIT ?",
-                [since.timeIntervalSince1970, until.timeIntervalSince1970, limit]
-            ) { st in
-                var v = Visit(
-                    ts: Date(timeIntervalSince1970: sqlite3_column_double(st, 1)), url: text(st, 2), title: text(st, 3),
-                    profile: text(st, 4))
-                v.id = sqlite3_column_int64(st, 0)
-                return v
-            }
+                [since.timeIntervalSince1970, until.timeIntervalSince1970, limit], map: visitRow)
         }
+    }
+
+    func visits(after id: Int64, limit: Int) throws -> [Visit] {
+        try sync { try rows("SELECT id,ts,url,title,profile FROM visits WHERE id>? ORDER BY id LIMIT ?", [id, limit], map: visitRow) }
+    }
+
+    private func visitRow(_ st: OpaquePointer) -> Visit {
+        var visit = Visit(
+            ts: Date(timeIntervalSince1970: sqlite3_column_double(st, 1)), url: text(st, 2), title: text(st, 3), profile: text(st, 4))
+        visit.id = sqlite3_column_int64(st, 0)
+        return visit
     }
 }

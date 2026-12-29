@@ -190,15 +190,20 @@ public final class Store: @unchecked Sendable {
         try sync {
             try rows(
                 "SELECT id,ts,app,bundle,title,url FROM focus WHERE ts>=? AND ts<=? ORDER BY ts \(ascending ? "ASC" : "DESC") LIMIT ?",
-                [since.timeIntervalSince1970, until.timeIntervalSince1970, limit]
-            ) { st in
-                var f = FocusEvent(
-                    ts: Date(timeIntervalSince1970: sqlite3_column_double(st, 1)),
-                    app: text(st, 2), bundleID: text(st, 3), windowTitle: text(st, 4), url: optText(st, 5))
-                f.id = sqlite3_column_int64(st, 0)
-                return f
-            }
+                [since.timeIntervalSince1970, until.timeIntervalSince1970, limit], map: focusRow)
         }
+    }
+
+    func focusEvents(after id: Int64, limit: Int) throws -> [FocusEvent] {
+        try sync { try rows("SELECT id,ts,app,bundle,title,url FROM focus WHERE id>? ORDER BY id LIMIT ?", [id, limit], map: focusRow) }
+    }
+
+    private func focusRow(_ st: OpaquePointer) -> FocusEvent {
+        var event = FocusEvent(
+            ts: Date(timeIntervalSince1970: sqlite3_column_double(st, 1)),
+            app: text(st, 2), bundleID: text(st, 3), windowTitle: text(st, 4), url: optText(st, 5))
+        event.id = sqlite3_column_int64(st, 0)
+        return event
     }
 
     public func snapshot(id: Int64) throws -> Snapshot? {
@@ -210,6 +215,13 @@ public final class Store: @unchecked Sendable {
             try snapshotsLocked(
                 "SELECT id,ts,app,bundle,title,url,text,hash,delta FROM snapshots WHERE ts>=? ORDER BY ts DESC LIMIT ?",
                 [since.timeIntervalSince1970, limit])
+        }
+    }
+
+    func snapshots(after id: Int64, limit: Int) throws -> [Snapshot] {
+        try sync {
+            try snapshotsLocked(
+                "SELECT id,ts,app,bundle,title,url,text,hash,delta FROM snapshots WHERE id>? ORDER BY id LIMIT ?", [id, limit])
         }
     }
 
