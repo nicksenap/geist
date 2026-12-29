@@ -79,7 +79,7 @@ public enum Capture {
     /// Mode 3: visible text of the frontmost window, if its app is allowlisted.
     public static func snapshot(config: Config) -> Snapshot? {
         guard let fm = Frontmost.current() else { return nil }
-        guard config.snapshotAllowlist.contains(fm.bundleID) else { Log.debug("skip \(fm.bundleID) not allowlisted", "snapshot"); return nil }
+        guard config.snapshotAllowlist.isEmpty || config.snapshotAllowlist.contains(fm.bundleID) else { Log.debug("skip \(fm.bundleID) not allowlisted", "snapshot"); return nil }
         if config.isDenied(bundleID: fm.bundleID, title: fm.title) { Log.debug("skip denied '\(fm.title)'", "snapshot"); return nil }
         let url = fm.isBrowser ? fm.url(maxNodes: 400) : nil
         if config.isDenied(bundleID: fm.bundleID, title: fm.title, url: url) { Log.debug("skip denied host \(url ?? "")", "snapshot"); return nil }

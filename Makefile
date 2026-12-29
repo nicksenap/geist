@@ -1,9 +1,14 @@
-.PHONY: build release test install app run stop restart log clean help
+.PHONY: build release test install app run stop restart log clean help signing
 
 BIN      := geist
 PREFIX   ?= $(HOME)/.local/bin
 RELEASE  := .build/release/$(BIN)
 APP      ?= $(HOME)/Applications/Geist.app
+# macOS ties the Accessibility grant to the signature. An ad-hoc signature changes with every build, so the grant
+# would have to be redone each time; a certificate keeps it. `make signing` creates one, used when it exists.
+KEYCHAIN := $(HOME)/Library/Keychains/geist-signing.keychain-db
+SIGN     ?= $(if $(wildcard $(KEYCHAIN)),Geist Local Signing,-)
+SIGNFLAGS := $(if $(wildcard $(KEYCHAIN)),--keychain "$(KEYCHAIN)",)
 
 build:            ## Debug build
 	swift build
@@ -26,8 +31,20 @@ app: release      ## Wrap the release binary in Geist.app; grant Accessibility t
 	mkdir -p "$(APP)/Contents/MacOS"
 	cp Support/Info.plist "$(APP)/Contents/Info.plist"
 	cp $(RELEASE) "$(APP)/Contents/MacOS/$(BIN)"
-	codesign --force --sign - "$(APP)"
+	codesign --force --sign "$(SIGN)" $(SIGNFLAGS) "$(APP)"
 	@echo "built $(APP)"
+
+signing:          ## One-time: a self-signed code-signing certificate in its own keychain, so rebuilds keep the Accessibility grant
+	@test ! -f "$(KEYCHAIN)" || { echo "already set up: $(KEYCHAIN)"; exit 1; }
+	@D=$$(mktemp -d) && cd $$D && \
+	openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 3650 -subj "/CN=Geist Local Signing" \
+	  -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=critical,codeSigning" -addext "basicConstraints=critical,CA:false" 2>/dev/null && \
+	openssl pkcs12 -export -inkey key.pem -in cert.pem -out id.p12 -passout pass:geist -name "Geist Local Signing" && \
+	security create-keychain -p "" "$(KEYCHAIN)" && security set-keychain-settings "$(KEYCHAIN)" && security unlock-keychain -p "" "$(KEYCHAIN)" && \
+	security import id.p12 -k "$(KEYCHAIN)" -P geist -T /usr/bin/codesign && \
+	security set-key-partition-list -S apple-tool:,apple: -s -k "" "$(KEYCHAIN)" >/dev/null && \
+	security list-keychains -d user -s $$(security list-keychains -d user | tr -d '"') "$(KEYCHAIN)"; rm -rf $$D
+	@echo "created $(KEYCHAIN); run: make app"
 
 run:              ## Start Geist.app
 	open "$(APP)"

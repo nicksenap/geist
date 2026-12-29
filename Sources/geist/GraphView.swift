@@ -145,8 +145,8 @@ final class GraphView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        (dark ? NSColor(white: 0.10, alpha: 1) : NSColor(white: 0.98, alpha: 1)).setFill()
+        // dynamic colours resolve against the current appearance, which `draw` sets to the view's own
+        Theme.paneNS.setFill()
         ctx.fill(bounds)
         guard !nodes.isEmpty else { return }
         let sel = selected.flatMap { index[$0] }
@@ -154,7 +154,7 @@ final class GraphView: NSView {
         let matches: Set<Int>? = search.isEmpty ? nil : Set(nodes.indices.filter { nodes[$0].name.lowercased().contains(search) || nodes[$0].id.lowercased().contains(search) })
         func lit(_ i: Int) -> Bool { (focus?.contains(i) ?? true) && (matches?.contains(i) ?? true) || i == sel }
         let pts = layout.position.map(screen)
-        let ink = dark ? NSColor.white : NSColor.black
+        let ink = Theme.textNS
 
         for e in edges {
             let a = pts[e.a], b = pts[e.b]
@@ -200,7 +200,7 @@ final class GraphView: NSView {
             let size = s.size(), rect = CGRect(x: p.x + r + 4, y: p.y - size.height / 2, width: size.width, height: size.height)
             if i != sel, i != hover, taken.contains(where: { $0.intersects(rect.insetBy(dx: -2, dy: -1)) }) { continue }
             taken.append(rect)
-            (dark ? NSColor(white: 0.10, alpha: 0.7) : NSColor(white: 0.98, alpha: 0.7)).setFill()
+            Theme.paneNS.withAlphaComponent(0.75).setFill()
             ctx.fill(rect.insetBy(dx: -2, dy: 0))
             s.draw(at: rect.origin)
         }

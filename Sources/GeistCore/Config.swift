@@ -1,15 +1,12 @@
 import Foundation
 
 public struct Config: Codable, Sendable {
-    /// Only snapshot the text of windows of these bundle ids. Empty = snapshots off.
-    public var snapshotAllowlist: [String] = [
-        "com.tinyspeck.slackmacgap", "com.google.Chrome", "com.apple.Safari", "com.apple.mail",
-        "com.googlecode.iterm2", "com.apple.Terminal", "com.linear",
-    ]
+    /// Snapshot the text of windows of these bundle ids only. Empty = every app that is not denied.
+    public var snapshotAllowlist: [String] = []
     /// Never capture anything (not even focus events' titles) from these apps.
     public var denylist: [String] = [
         "com.1password.1password", "com.agilebits.onepassword7",
-        "com.apple.keychainaccess", "com.apple.Passwords",
+        "com.apple.keychainaccess", "com.apple.Passwords", "io.nicksenap.geist",
     ]
     /// Window-title substrings that suppress capture (case-insensitive).
     public var denyTitlePatterns: [String] = ["password", "bank", "1password", "incognito", "private browsing"]
@@ -22,13 +19,15 @@ public struct Config: Codable, Sendable {
     public var snapshotIntervalSeconds: Double = 5
     public var snapshotEnabled: Bool = true
     public var focusLogEnabled: Bool = true
-    public var maxVisibleTextBytes: Int = 16_000
-    public var maxNodes: Int = 1500
+    public var maxVisibleTextBytes: Int = 40_000
+    public var maxNodes: Int = 3000
     /// Retention in days per table (0 = forever).
-    public var retainFocusDays: Int = 90
-    public var retainSnapshotDays: Int = 30
+    public var retainFocusDays: Int = 0
+    public var retainSnapshotDays: Int = 0
     /// Directory of pi agent sessions to ingest; "" = off.
     public var piSessionsDir: String = "~/.pi/agent/sessions"
+    /// Read the history of Chromium browsers (every page opened, not only what was in front).
+    public var browserHistory: Bool = true
     /// Look up PR and issue titles and states with the `gh` CLI.
     public var githubLookup: Bool = true
 
@@ -52,6 +51,7 @@ public struct Config: Codable, Sendable {
         retainFocusDays = try c.decodeIfPresent(Int.self, forKey: .retainFocusDays) ?? d.retainFocusDays
         retainSnapshotDays = try c.decodeIfPresent(Int.self, forKey: .retainSnapshotDays) ?? d.retainSnapshotDays
         piSessionsDir = try c.decodeIfPresent(String.self, forKey: .piSessionsDir) ?? d.piSessionsDir
+        browserHistory = try c.decodeIfPresent(Bool.self, forKey: .browserHistory) ?? d.browserHistory
         githubLookup = try c.decodeIfPresent(Bool.self, forKey: .githubLookup) ?? d.githubLookup
     }
 

@@ -28,6 +28,9 @@ public enum PiSessions {
         public var found: [(entity: Entity, context: String?, ts: Date)]
     }
 
+    static let fileWritingTools: Set<String> = ["write", "edit"]
+    static let parserVersion = "2"
+
     static let iso: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()
 
     /// Parse one session file. Nil when it has no header or no user message.
@@ -49,7 +52,7 @@ public enum PiSessions {
             for b in m["content"] as? [[String: Any]] ?? [] {
                 switch b["type"] as? String {
                 case "text": text += (b["text"] as? String ?? "") + "\n"
-                case "toolCall":
+                case "toolCall" where !fileWritingTools.contains(b["name"] as? String ?? ""):
                     if let a = b["arguments"], let d = try? JSONSerialization.data(withJSONObject: a, options: [.withoutEscapingSlashes]) { text += String(decoding: d, as: UTF8.self) + "\n" }
                 default: break
                 }
@@ -116,6 +119,10 @@ public enum PiSessions {
     @discardableResult
     public static func ingest(store: Store, config: Config) throws -> (sessions: Int, mentions: Int) {
         guard !config.piSessionsDir.isEmpty else { return (0, 0) }
+        if try store.state("sessions.parser") != parserVersion {
+            try store.forgetSessionMentions()
+            try store.setState("sessions.parser", parserVersion)
+        }
         let known = try store.sessionStamps()
         var sessions = 0, mentions = 0
         var repoCache: [String: [Entity]] = [:]
@@ -125,6 +132,7 @@ public enum PiSessions {
             if let k = known[path], k.size == size, abs(k.mtime - mtime) < 0.001 { continue }
             guard let p = parse(path: path) else { try store.stampSession(path: path, mtime: mtime, size: size); continue }
             let ref = try store.upsert(p.session, mtime: mtime, size: size)
+            try store.forgetMentions(ofSession: ref)
             sessions += 1
             var found = p.found
             if repoCache[p.session.cwd] == nil { repoCache[p.session.cwd] = repos(at: p.session.cwd) }
@@ -135,6 +143,7 @@ public enum PiSessions {
                 if try store.mention(Mention(entityID: id, kind: .session, refID: ref, ts: f.ts, context: f.context)) { mentions += 1 }
             }
         }
+        if sessions > 0 { try store.recountMentions() }
         if sessions > 0 { Log.info("pi sessions: \(sessions) read, +\(mentions) mentions", "sessions") }
         return (sessions, mentions)
     }
@@ -175,6 +184,24 @@ extension Store {
               title=excluded.title, turns=excluded.turns, mtime=excluded.mtime, size=excluded.size
             """, [s.sid, s.path, s.cwd, s.start.timeIntervalSince1970, s.end.timeIntervalSince1970, s.title, s.turns, mtime, size])
             return try rows("SELECT id FROM sessions WHERE path=?", [s.path]) { sqlite3_column_int64($0, 0) }.first ?? 0
+        }
+    }
+
+    func forgetSessionMentions() throws {
+        try q.sync {
+            try run("DELETE FROM mentions WHERE kind='session'", [])
+            try run("UPDATE sessions SET mtime=0", [])
+        }
+    }
+
+    func forgetMentions(ofSession ref: Int64) throws {
+        try q.sync { try run("DELETE FROM mentions WHERE kind='session' AND ref_id=?", [ref]) }
+    }
+
+    func recountMentions() throws {
+        try q.sync {
+            try run("UPDATE entities SET mention_count=(SELECT count(*) FROM mentions m WHERE m.entity_id=entities.id)", [])
+            try run("DELETE FROM entities WHERE mention_count=0 AND key NOT IN (SELECT key FROM marks)", [])
         }
     }
 

@@ -15,9 +15,10 @@ struct Geist: ParsableCommand {
 struct AppCommand: ParsableCommand {
     static let configuration = CommandConfiguration(commandName: "app", abstract: "Open the graph window and capture in the background (the default).")
     @Option(help: "Open with this node selected, e.g. github:acme/widget#12.") var select: String?
+    @Flag(help: "Open on the timeline.") var timeline = false
     func run() throws {
         let store = try Store(), config = Config.load()
-        MainActor.assumeIsolated { runApp(store: store, config: config, select: select) }
+        MainActor.assumeIsolated { runApp(store: store, config: config, select: select, timeline: timeline) }
     }
 }
 
@@ -67,8 +68,10 @@ struct Render: ParsableCommand {
     @Flag(help: "Leave out merged and closed pull requests and issues.") var hideFinished = false
     @Flag(help: "Keep nodes that have no link.") var unlinked = false
     @Flag(help: "Dark appearance.") var dark = false
+    @Flag(help: "Draw the timeline instead of the graph.") var timeline = false
     func run() throws {
         let store = try Store()
+        if timeline { return try renderTimeline(store) }
         var f = Graph.Filter(); f.hideFinished = hideFinished; f.hideIsolated = !unlinked
         let g = try store.graph(since: Date().addingTimeInterval(-days * 86400)).filtered(f)
         let data: Data? = MainActor.assumeIsolated {
@@ -82,6 +85,24 @@ struct Render: ParsableCommand {
         guard let data else { throw ValidationError("could not render") }
         try data.write(to: URL(fileURLWithPath: out))
         print("\(g.nodes.count) nodes, \(g.edges.count) links → \(out)")
+    }
+}
+
+extension Render {
+    func renderTimeline(_ store: Store) throws {
+        let data = try store.timeline(since: Date().addingTimeInterval(-days * 86400))
+        let png: Data? = MainActor.assumeIsolated {
+            _ = NSApplication.shared
+            let view = TimelineView(frame: NSRect(x: 0, y: 0, width: 1600, height: 1000))
+            view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            view.hideFinished = hideFinished
+            view.selected = select
+            view.setData(data, refit: true)
+            return view.png()
+        }
+        guard let png else { throw ValidationError("could not render") }
+        try png.write(to: URL(fileURLWithPath: out))
+        print("\(data.sessions.count) sessions, \(data.episodes.count) episodes, \(data.rows.count) rows → \(out)")
     }
 }
 

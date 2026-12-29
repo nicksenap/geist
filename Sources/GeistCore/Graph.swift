@@ -173,7 +173,9 @@ extension Store {
                     let place = m.kind + ":\(m.ref)"
                     refs[m.key, default: []].insert(place)
                     if m.kind == Kind.snapshot.rawValue { groups[place, default: [:]][m.key, default: 0] += 1 }
-                    if let ep = episode(at: m.ts) { groups["episode:\(ep)", default: [:]][m.key, default: 0] += 1 }
+                    // browser-history visits add nodes and weight but no "seen" edge: pages opened near each other in
+                    // time are too loosely related to draw as connected
+                    if m.kind != Kind.visit.rawValue, let ep = episode(at: m.ts) { groups["episode:\(ep)", default: [:]][m.key, default: 0] += 1 }
                 }
             }
             // an entity is real when it has a URL or was seen in two places
@@ -239,11 +241,12 @@ extension Store {
             }
             let seen = try rows("""
             SELECT m.ts, m.kind, m.context,
-                   COALESCE(s.title, f.title, p.title, ''), COALESCE(s.url, f.url), p.sid
+                   COALESCE(s.title, f.title, p.title, v.title, ''), COALESCE(s.url, f.url, v.url), p.sid
             FROM mentions m
             LEFT JOIN snapshots s ON m.kind='snapshot' AND s.id=m.ref_id
             LEFT JOIN focus f ON m.kind='focus' AND f.id=m.ref_id
             LEFT JOIN sessions p ON m.kind='session' AND p.id=m.ref_id
+            LEFT JOIN visits v ON m.kind='visit' AND v.id=m.ref_id
             WHERE m.entity_id=? ORDER BY m.ts DESC LIMIT ?
             """, [id, limit]) {
                 NodeDetail.Sighting(ts: sqlite3_column_double($0, 0), kind: text($0, 1), title: text($0, 3), url: optText($0, 4), context: optText($0, 2),
@@ -252,6 +255,62 @@ extension Store {
             let n = GraphNode(id: e.key, kind: e.kind.rawValue, name: e.name, url: e.url, first: e.firstSeen.timeIntervalSince1970, last: e.lastSeen.timeIntervalSince1970,
                               weight: e.mentionCount, state: try statesLocked()[e.key], mark: mark?.state, note: mark?.note)
             return NodeDetail(node: n, sightings: seen)
+        }
+    }
+}
+
+/// Activity over time: agent sessions and screen episodes as bars, and one row of sightings per entity.
+public struct Timeline: Sendable {
+    public struct Bar: Sendable, Equatable {
+        public var node: String?          // the node to select: a session's id; nil for a screen episode
+        public var title: String
+        public var start: Double
+        public var end: Double
+    }
+    public struct Row: Sendable, Equatable {
+        public var node: GraphNode
+        public var times: [Double]        // sightings in the range, oldest first, at most one per minute
+    }
+    public var sessions: [Bar] = []
+    public var episodes: [Bar] = []
+    public var rows: [Row] = []           // most recently seen first
+    public var since: Double = 0
+    public var until: Double = 0
+    public init() {}
+}
+
+extension Store {
+    /// What happened between `since` and `until`. Entity rows follow the graph's rules: hidden and unknown-to-GitHub
+    /// ones are left out, and an entity known only from text must have been seen in two places.
+    public func timeline(since: Date, until: Date = Date(), maxRows: Int = 400) throws -> Timeline {
+        try q.sync {
+            let t0 = since.timeIntervalSince1970, t1 = until.timeIntervalSince1970
+            let marks = try marksLocked(), states = try statesLocked()
+            var out = Timeline(); out.since = t0; out.until = t1
+            out.sessions = try rows("SELECT \(Store.sessionCols) FROM sessions WHERE sid IS NOT NULL AND end>=? AND start<=? ORDER BY start", [t0, t1], map: sessionRow)
+                .filter { marks[$0.key]?.state != Mark.hidden.rawValue }
+                .map { Timeline.Bar(node: $0.key, title: $0.label, start: $0.start.timeIntervalSince1970, end: $0.end.timeIntervalSince1970) }
+            out.episodes = try rows("SELECT title,start,end FROM episodes WHERE end>=? AND start<=? ORDER BY start", [t0, t1]) {
+                Timeline.Bar(node: nil, title: text($0, 0), start: sqlite3_column_double($0, 1), end: sqlite3_column_double($0, 2))
+            }
+            var times: [String: [Double]] = [:], places: [String: Set<String>] = [:]
+            for m in try rows("SELECT e.key, m.kind, m.ref_id, m.ts FROM mentions m JOIN entities e ON e.id=m.entity_id WHERE m.ts>=? AND m.ts<=? ORDER BY m.ts", [t0, t1], map: {
+                (text($0, 0), text($0, 1), sqlite3_column_int64($0, 2), sqlite3_column_double($0, 3))
+            }) {
+                places[m.0, default: []].insert(m.1 + ":\(m.2)")
+                if let last = times[m.0]?.last, m.3 - last < 60 { continue }
+                times[m.0, default: []].append(m.3)
+            }
+            let entities = try rows("SELECT id,kind,key,name,url,first_seen,last_seen,mention_count FROM entities", [], map: entityRow)
+            out.rows = entities.compactMap { e -> Timeline.Row? in
+                guard let ts = times[e.key], states[e.key] != "missing", marks[e.key]?.state != Mark.hidden.rawValue,
+                      e.url != nil || (places[e.key]?.count ?? 0) >= 2 else { return nil }
+                let n = GraphNode(id: e.key, kind: e.kind.rawValue, name: e.name, url: e.url, first: ts.first!, last: ts.last!, weight: places[e.key]?.count ?? 0,
+                                  state: states[e.key], mark: marks[e.key]?.state, note: marks[e.key]?.note)
+                return Timeline.Row(node: n, times: ts)
+            }.sorted { ($0.node.last, $0.node.id) > ($1.node.last, $1.node.id) }
+            if out.rows.count > maxRows { out.rows = Array(out.rows.prefix(maxRows)) }
+            return out
         }
     }
 }

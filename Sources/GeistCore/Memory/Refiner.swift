@@ -47,13 +47,15 @@ public enum Refiner {
         return new
     }
 
-    /// One pass over everything: screen episodes and entities, agent sessions, then titles and states from GitHub.
+    /// One pass over everything: screen episodes and entities, agent sessions, browser history, then titles and states
+    /// from GitHub.
     @discardableResult
     public static func run(store: Store, config: Config, bus: EventBus? = nil, enrichLimit: Int = 40) throws -> (episodes: Int, mentions: Int, sessions: Int, enriched: Int) {
         let e = try refreshEpisodes(store: store, bus: bus)
         let m = try refreshEntities(store: store)
         let s = try PiSessions.ingest(store: store, config: config)
+        let h = try BrowserHistory.ingest(store: store, config: config)
         let g = config.githubLookup ? try Enricher.github(store: store, limit: enrichLimit) : 0
-        return (e, m + s.mentions, s.sessions, g)
+        return (e, m + s.mentions + h.mentions, s.sessions, g)
     }
 }

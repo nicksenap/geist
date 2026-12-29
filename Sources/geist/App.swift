@@ -59,9 +59,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 
     @objc func showWindow() {
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 860), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 860),
+                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Geist"; w.isReleasedWhenClosed = false; w.delegate = self
-            w.contentView = NSHostingView(rootView: RootView(model: model))
+            w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden
+            w.backgroundColor = Theme.canvasNS
+            let actions = AppActions(refresh: { [weak self] in self?.refine() }, togglePause: { [weak self] in self?.togglePause() },
+                                     grantAccessibility: { [weak self] in self?.grantAccessibility() })
+            w.contentView = NSHostingView(rootView: RootView(model: model, actions: actions))
             w.setFrameAutosaveName("GeistGraph"); if w.frame.origin == .zero { w.center() }
             window = w
         }
@@ -119,10 +124,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 }
 
 @MainActor
-func runApp(store: Store, config: Config, select: String? = nil) {
+func runApp(store: Store, config: Config, select: String? = nil, timeline: Bool = false) {
     let app = NSApplication.shared
     let delegate = App(store: store, config: config)
     delegate.initialSelection = select
+    if timeline { delegate.model.mode = .timeline }
     app.delegate = delegate
     withExtendedLifetime(delegate) { app.run() }
 }

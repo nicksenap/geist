@@ -13,7 +13,7 @@ public enum Extractor {
         let now = Date()
         switch host {
         case "github.com":
-            guard parts.count >= 2 else { return nil }
+            guard parts.count >= 2, !githubPages.contains(parts[0]) else { return nil }
             let repo = "\(parts[0])/\(parts[1])"
             if parts.count >= 4, parts[2] == "pull", let n = Int(parts[3]) {
                 return Entity(kind: .pr, key: "github:\(repo)#\(n)", name: prTitle(title) ?? "\(repo)#\(n)", url: "https://github.com/\(repo)/pull/\(n)", firstSeen: now, lastSeen: now)
@@ -68,6 +68,11 @@ public enum Extractor {
         if let jira = jiraKey(in: url) ?? jiraKey(in: title) { return Entity(kind: .ticket, key: "jira:\(jira)", name: prTitle(title) ?? jira, url: url, firstSeen: now, lastSeen: now) }
         return nil
     }
+
+    /// First path components of github.com that are site pages, not owners.
+    static let githubPages: Set<String> = ["orgs", "settings", "notifications", "pulls", "issues", "search", "marketplace", "explore", "login", "logout", "sessions",
+                                           "new", "organizations", "account", "apps", "features", "sponsors", "topics", "collections", "trending", "codespaces",
+                                           "copilot", "enterprises", "users", "about", "pricing", "dashboard", "stars", "watching", "discussions", "security"]
 
     /// "Fix login timeout by octocat · Pull Request #385 · acme/widget-service" → "Fix login timeout"
     static func prTitle(_ t: String) -> String? {

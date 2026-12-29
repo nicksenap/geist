@@ -27,6 +27,7 @@ public final class Store: @unchecked Sendable {
         try migrateMemory()
         try migrateEvents()
         try migrateSessions()
+        try migrateVisits()
         try migrateEnrichment()
         try migrateMarks()
         try migrateSnapshotDeltas()

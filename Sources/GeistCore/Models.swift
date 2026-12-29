@@ -32,7 +32,7 @@ public struct Snapshot: Codable, Sendable {
 }
 
 /// The kind of raw row a mention or a search hit points at.
-public enum Kind: String, Codable, Sendable { case focus, snapshot, episode, session }
+public enum Kind: String, Codable, Sendable { case focus, snapshot, episode, session, visit }
 
 /// A search hit across any table.
 public struct Hit: Codable, Sendable {
