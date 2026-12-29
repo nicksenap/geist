@@ -67,13 +67,17 @@ extension Store {
         }
     }
 
+    private func lastEpisodeLocked() throws -> Episode? {
+        try rows(
+            "SELECT id,start,end,title,apps,urls,summary,focus_count FROM episodes ORDER BY end DESC LIMIT 1", [], map: episodeRow
+        ).first
+    }
+
+    func lastEpisode() throws -> Episode? { try q.sync { try lastEpisodeLocked() } }
+
     public func popLastEpisode() throws -> Episode? {
         try q.sync {
-            guard
-                let e = try rows(
-                    "SELECT id,start,end,title,apps,urls,summary,focus_count FROM episodes ORDER BY end DESC LIMIT 1", [], map: episodeRow
-                ).first, let id = e.id
-            else { return nil }
+            guard let e = try lastEpisodeLocked(), let id = e.id else { return nil }
             try run("DELETE FROM episodes WHERE id=?", [id])
             try run("DELETE FROM fts WHERE kind='episode' AND ref_id=?", [id])
             return e

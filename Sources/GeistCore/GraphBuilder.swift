@@ -180,15 +180,20 @@ struct GraphBuilder {
     }
 
     private mutating func addParents() {
-        for (key, child) in Array(nodes) {
+        var inferred: Set<String> = []
+        for (key, child) in nodes.sorted(by: { $0.key < $1.key }) {
             guard var parent = GraphNode.parent(ofKey: key) else { continue }
             if nodes[parent.id] == nil {
                 if let known = input.entities[parent.id] { parent = GraphNode(known, state: input.states[parent.id]) }
                 if parent.first == 0 {
                     parent.first = child.first
                     parent.last = child.last
+                    inferred.insert(parent.id)
                 }
                 nodes[parent.id] = parent
+            } else if inferred.contains(parent.id), let known = nodes[parent.id] {
+                nodes[parent.id]?.first = min(known.first, child.first)
+                nodes[parent.id]?.last = max(known.last, child.last)
             }
             link(key, parent.id, .part)
         }

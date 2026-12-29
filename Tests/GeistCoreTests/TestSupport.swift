@@ -12,3 +12,8 @@ private let scratch: URL = {
 func tempStore() throws -> Store {
     try Store(path: scratch.appendingPathComponent("\(UUID().uuidString).db"))
 }
+
+func memoryStore() throws -> Store {
+    _ = scratch
+    return try Store(path: URL(string: "file::memory:")!)
+}

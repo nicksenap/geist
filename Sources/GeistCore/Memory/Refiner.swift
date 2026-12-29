@@ -1,13 +1,21 @@
 import Foundation
 
 public enum Refiner {
+    private static let clockRounding: TimeInterval = 0.001
+
     @discardableResult
     public static func refreshEpisodes(store: Store, now: Date = Date(), bus: EventBus? = nil) throws -> Int {
         var from = Date().addingTimeInterval(-14 * 86400)
         var reopened: Episode?
-        if let last = try store.popLastEpisode() {
-            from = last.start
-            reopened = last
+        if let last = try store.lastEpisode() {
+            let start = last.start.addingTimeInterval(-clockRounding)
+            let opening = try store.timeline(since: start, until: last.start.addingTimeInterval(clockRounding), limit: 1)
+            if opening.isEmpty {
+                from = last.end.addingTimeInterval(clockRounding)
+            } else {
+                from = start
+                reopened = try store.popLastEpisode()
+            }
         }
         let evs = try store.timeline(since: from, until: now, limit: 20_000, ascending: true).filter { $0.windowTitle != "[redacted]" }
         let eps = Segmenter.segment(evs, now: now)

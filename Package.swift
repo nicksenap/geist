@@ -9,7 +9,8 @@ let package = Package(
         .library(name: "GeistCore", targets: ["GeistCore"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/apple/swift-argument-parser", from: "1.5.0")
+        .package(url: "https://github.com/apple/swift-argument-parser", from: "1.5.0"),
+        .package(url: "https://github.com/x-sheep/swift-property-based", from: "2.1.0"),
     ],
     targets: [
         .target(
@@ -23,7 +24,10 @@ let package = Package(
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
-        .testTarget(name: "GeistCoreTests", dependencies: ["GeistCore"]),
+        .testTarget(
+            name: "GeistCoreTests",
+            dependencies: ["GeistCore", .product(name: "PropertyBased", package: "swift-property-based")]
+        ),
     ],
     swiftLanguageVersions: [.v5]
 )

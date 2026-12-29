@@ -3,7 +3,7 @@ import SQLite3
 
 public enum LineDelta {
     public static func encode(from old: [String], to new: [String]) -> String {
-        let diff = new.difference(from: old)
+        let diff = new.difference(from: old) { $0.utf8.elementsEqual($1.utf8) }
         var ops: [String] = []
         for c in diff {
             switch c {
@@ -17,7 +17,7 @@ public enum LineDelta {
     public static func apply(_ delta: String, to old: [String]) -> [String]? {
         var removes: [Int] = []
         var inserts: [(Int, String)] = []
-        for op in delta.split(separator: "\n", omittingEmptySubsequences: false) where !op.isEmpty {
+        for op in lines(delta) where !op.isEmpty {
             if op.first == "-", let o = Int(op.dropFirst()) {
                 removes.append(o)
             } else if op.first == "+", let tab = op.firstIndex(of: "\t"), let o = Int(op[op.index(after: op.startIndex)..<tab]) {
@@ -38,7 +38,9 @@ public enum LineDelta {
         return out
     }
 
-    public static func lines(_ s: String) -> [String] { s.components(separatedBy: "\n") }
+    public static func lines(_ s: String) -> [String] {
+        s.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { String(Substring($0)) }
+    }
 }
 
 extension Store {
@@ -123,7 +125,7 @@ extension Store {
             let d = LineDelta.encode(from: old, to: new)
             if d.utf8.count < s.text.utf8.count * 6 / 10 {
                 delta = d
-                body = d.split(separator: "\n").compactMap { op in
+                body = LineDelta.lines(d).compactMap { op in
                     op.first == "+" ? op.split(separator: "\t", maxSplits: 1).last.map(String.init) : nil
                 }.joined(separator: "\n")
             }
