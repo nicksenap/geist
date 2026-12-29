@@ -1,0 +1,25 @@
+import Testing
+import Foundation
+@testable import GeistCore
+
+@Test func configDecodesWithMissingKeysKeepingDefaults() throws {
+    let json = #"{"snapshotIntervalSeconds": 9, "piSessionsDir": ""}"#
+    let c = try JSONDecoder().decode(Config.self, from: Data(json.utf8))
+    #expect(c.snapshotIntervalSeconds == 9)
+    #expect(c.piSessionsDir == "")
+    #expect(c.snapshotAllowlist == Config().snapshotAllowlist)   // default kept
+    #expect(c.githubLookup)
+}
+
+@Test func configRoundTrips() throws {
+    var c = Config(); c.pausedUntil = Date().addingTimeInterval(60); c.githubLookup = false
+    let back = try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(c))
+    #expect(back.isPaused); #expect(!back.githubLookup)
+}
+
+@Test func pauseStates() {
+    var c = Config()
+    #expect(!c.isPaused)
+    c.pausedUntil = .distantFuture; #expect(c.isPaused)
+    c.pausedUntil = Date().addingTimeInterval(-1); #expect(!c.isPaused)
+}
