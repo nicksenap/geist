@@ -136,14 +136,14 @@ extension TimelineView {
             context.addPath(CGPath(roundedRect: rect.insetBy(dx: -1, dy: -1), cornerWidth: 5, cornerHeight: 5, transform: nil))
             context.strokePath()
         }
-        drawBarTitle(bar.title, rect)
+        drawBarTitle(bar.title, rect, isSelected ? .white : Theme.textNS)
         context.restoreGState()
     }
 
-    private func drawBarTitle(_ title: String, _ rect: CGRect) {
+    private func drawBarTitle(_ title: String, _ rect: CGRect, _ inside: NSColor) {
         if rect.width > Metrics.wideBar {
             let left = max(rect.minX, Metrics.gutter) + 6
-            styled(title, .white).draw(in: CGRect(x: left, y: rect.minY + 2, width: rect.maxX - left - 4, height: 14))
+            styled(title, inside).draw(in: CGRect(x: left, y: rect.minY + 2, width: rect.maxX - left - 4, height: 14))
         } else if labelsBesideBars {
             styled(title, Theme.textNS.withAlphaComponent(0.85)).draw(
                 in: CGRect(x: rect.maxX + 5, y: rect.minY + 2, width: 220, height: 14))

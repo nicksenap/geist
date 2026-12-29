@@ -34,6 +34,7 @@ final class GraphModel: ObservableObject {
     @Published private(set) var timeline = Timeline()
     @Published private(set) var detail: NodeDetail?
     @Published var capturing = false
+    @Published var appearance = Appearance.system
     @Published var accessibility = AXElement.trusted
     weak var view: GraphView? {
         didSet {

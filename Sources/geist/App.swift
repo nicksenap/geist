@@ -3,7 +3,7 @@ import GeistCore
 import SwiftUI
 
 @MainActor
-final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
     let store: Store
     var config: Config
     let recorder: Recorder
@@ -23,6 +23,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.mainMenu = Self.mainMenu()
+        applyAppearance()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "point.3.connected.trianglepath.dotted", accessibilityDescription: "Geist")
         item.menu = NSMenu()
@@ -71,7 +72,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             w.backgroundColor = Theme.canvasNS
             let actions = AppActions(
                 refresh: { [weak self] in self?.refine() }, togglePause: { [weak self] in self?.togglePause() },
-                grantAccessibility: { [weak self] in self?.grantAccessibility() })
+                grantAccessibility: { [weak self] in self?.grantAccessibility() }, setAppearance: { [weak self] in self?.setAppearance($0) }
+            )
             w.contentView = NSHostingView(rootView: RootView(model: model, actions: actions))
             w.setFrameAutosaveName("GeistGraph")
             if w.frame.origin == .zero { w.center() }
@@ -84,6 +86,31 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showWindow()
+        return true
+    }
+
+    // MARK: appearance
+
+    private func applyAppearance() {
+        NSApp.appearance = config.appearance.native
+        model.appearance = config.appearance
+    }
+
+    private func setAppearance(_ appearance: Appearance) {
+        config.appearance = appearance
+        do { try config.save() } catch { Log.error("saving the appearance failed: \(error)", "app") }
+        applyAppearance()
+    }
+
+    @objc func chooseAppearance(_ item: NSMenuItem) {
+        guard let appearance = (item.representedObject as? String).flatMap(Appearance.init(rawValue:)) else { return }
+        setAppearance(appearance)
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(chooseAppearance) {
+            item.state = item.representedObject as? String == config.appearance.rawValue ? .on : .off
+        }
         return true
     }
 
@@ -134,10 +161,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let view = NSMenu(title: "View")
+        for appearance in Appearance.allCases {
+            let title = appearance == .system ? "Use System Appearance" : "\(appearance.title) Appearance"
+            view.addItem(withTitle: title, action: #selector(chooseAppearance), keyEquivalent: "").representedObject = appearance.rawValue
+        }
         let win = NSMenu(title: "Window")
         win.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         win.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        for m in [app, edit, win] {
+        for m in [app, edit, view, win] {
             let i = NSMenuItem()
             i.submenu = m
             main.addItem(i)

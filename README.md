@@ -66,7 +66,7 @@ Agent sessions as bars, screen episodes as a strip, then one row per entity with
 
 `~/Library/Application Support/Geist/`: `geist.db` (SQLite), `config.json`, `geist.log`. `GEIST_HOME` points it elsewhere.
 
-`config.json` holds the deny lists (apps, window-title words, URL hosts), an optional snapshot allowlist (empty = every app), retention (0 = keep forever), `piSessionsDir`, `browserHistory` and `githubLookup`. GitHub lookups try every account `gh` is logged in to.
+`config.json` holds the deny lists (apps, window-title words, URL hosts), an optional snapshot allowlist (empty = every app), retention (0 = keep forever), `piSessionsDir`, `browserHistory`, `githubLookup` and `appearance` (`system`, `light` or `dark`; also in the View menu and at the top of the sidebar). GitHub lookups try every account `gh` is logged in to.
 
 ## Development
 

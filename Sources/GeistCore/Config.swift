@@ -1,5 +1,9 @@
 import Foundation
 
+public enum Appearance: String, Codable, Sendable, CaseIterable {
+    case system, light, dark
+}
+
 public struct Config: Codable, Sendable {
     public var snapshotAllowlist: [String] = []
     public var denylist: [String] = [
@@ -22,6 +26,7 @@ public struct Config: Codable, Sendable {
     public var piSessionsDir: String = "~/.pi/agent/sessions"
     public var browserHistory: Bool = true
     public var githubLookup: Bool = true
+    public var appearance: Appearance = .system
 
     public init() {}
 
@@ -44,6 +49,7 @@ public struct Config: Codable, Sendable {
         piSessionsDir = try c.decodeIfPresent(String.self, forKey: .piSessionsDir) ?? d.piSessionsDir
         browserHistory = try c.decodeIfPresent(Bool.self, forKey: .browserHistory) ?? d.browserHistory
         githubLookup = try c.decodeIfPresent(Bool.self, forKey: .githubLookup) ?? d.githubLookup
+        appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? d.appearance
     }
 
     public static var dir: URL {

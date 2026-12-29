@@ -1,13 +1,15 @@
 import AppKit
+import GeistCore
 import SwiftUI
 
 enum Theme {
-    private static func dyn(_ light: NSColor, _ dark: NSColor) -> NSColor {
+    static func dyn(_ light: NSColor, _ dark: NSColor) -> NSColor {
         NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
     }
     private static func hex(_ v: UInt32, _ a: CGFloat = 1) -> NSColor {
         NSColor(srgbRed: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: a)
     }
+    static func pair(_ light: UInt32, _ dark: UInt32) -> NSColor { dyn(hex(light), hex(dark)) }
     static let canvasNS = dyn(hex(0xE8E8EA), hex(0x0C0D0F))
     static let paneNS = dyn(hex(0xFFFFFF), hex(0x131417))
     static let raisedNS = dyn(hex(0xF4F4F6), hex(0x1B1D21))
@@ -24,6 +26,24 @@ enum Theme {
     static let sidebarWidth: CGFloat = 232
     static let radius: CGFloat = 10
     static let titlebar: CGFloat = 40
+}
+
+extension Appearance {
+    var title: String { rawValue.capitalized }
+    var symbol: String {
+        switch self {
+        case .system: "circle.lefthalf.filled"
+        case .light: "sun.max"
+        case .dark: "moon"
+        }
+    }
+    var native: NSAppearance? {
+        switch self {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
 }
 
 struct SidebarRow<Leading: View>: View {

@@ -29,3 +29,12 @@ import Testing
     c.pausedUntil = Date().addingTimeInterval(-1)
     #expect(!c.isPaused)
 }
+
+@Test func appearanceFallsBackToSystemWithoutLosingTheRest() throws {
+    func decode(_ json: String) throws -> Config { try JSONDecoder().decode(Config.self, from: Data(json.utf8)) }
+    #expect(try decode("{}").appearance == .system)
+    #expect(try decode(#"{"appearance":"dark"}"#).appearance == .dark)
+    let unknown = try decode(#"{"appearance":"sepia","denylist":["x"]}"#)
+    #expect(unknown.appearance == .system)
+    #expect(unknown.denylist == ["x"])
+}

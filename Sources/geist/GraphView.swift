@@ -8,23 +8,19 @@ struct KindStyle {
 }
 
 enum Style {
-    private static func rgb(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> NSColor {
-        NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
-    }
-
     static let kinds: [KindStyle] = [
-        KindStyle(kind: "session", label: "Agent sessions", color: rgb(0.62, 0.45, 0.95)),
-        KindStyle(kind: "pr", label: "Pull requests", color: rgb(0.25, 0.72, 0.42)),
-        KindStyle(kind: "issue", label: "Issues", color: rgb(0.95, 0.58, 0.20)),
-        KindStyle(kind: "repo", label: "Repos", color: rgb(0.45, 0.55, 0.68)),
-        KindStyle(kind: "thread", label: "Slack threads", color: rgb(0.92, 0.35, 0.60)),
-        KindStyle(kind: "channel", label: "Slack channels", color: rgb(0.72, 0.30, 0.52)),
-        KindStyle(kind: "email", label: "Email", color: rgb(0.93, 0.78, 0.22)),
-        KindStyle(kind: "doc", label: "Docs", color: rgb(0.26, 0.60, 0.95)),
-        KindStyle(kind: "ticket", label: "Tickets", color: rgb(0.20, 0.72, 0.72)),
-        KindStyle(kind: "person", label: "People", color: rgb(0.75, 0.60, 0.45)),
+        KindStyle(kind: "session", label: "Agent sessions", color: Theme.pair(0x4D30A8, 0x907BE5)),
+        KindStyle(kind: "pr", label: "Pull requests", color: Theme.pair(0x0B8754, 0x63EAAF)),
+        KindStyle(kind: "issue", label: "Issues", color: Theme.pair(0xB95700, 0xB86B00)),
+        KindStyle(kind: "repo", label: "Repos", color: Theme.pair(0x2A3441, 0xD4E7F7)),
+        KindStyle(kind: "thread", label: "Slack threads", color: Theme.pair(0x92438C, 0xF38DCB)),
+        KindStyle(kind: "channel", label: "Slack channels", color: Theme.pair(0xDD5180, 0xDB4D77)),
+        KindStyle(kind: "email", label: "Email", color: Theme.pair(0xA3961F, 0xF9D356)),
+        KindStyle(kind: "doc", label: "Docs", color: Theme.pair(0x1C71C7, 0x4EC1FF)),
+        KindStyle(kind: "ticket", label: "Tickets", color: Theme.pair(0x2DA2B7, 0x0D909D)),
+        KindStyle(kind: "person", label: "People", color: Theme.pair(0x6F4C3B, 0xBFA880)),
     ]
-    static let later = rgb(1.0, 0.80, 0.10)
+    static let later = Theme.pair(0xE0A100, 0xFFCC1A)
 
     static func color(_ kind: String) -> NSColor { kinds.first { $0.kind == kind }?.color ?? .systemGray }
     static func radius(_ node: GraphNode) -> CGFloat { 4 + 2.2 * CGFloat(Double(min(node.weight, 60)).squareRoot()) }

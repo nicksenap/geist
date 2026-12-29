@@ -47,6 +47,24 @@ struct AppActions {
     let refresh: () -> Void
     let togglePause: () -> Void
     let grantAccessibility: () -> Void
+    let setAppearance: (Appearance) -> Void
+}
+
+struct AppearanceMenu: View {
+    @ObservedObject var model: GraphModel
+    let actions: AppActions
+    var body: some View {
+        Menu {
+            Picker("Appearance", selection: Binding(get: { model.appearance }, set: actions.setAppearance)) {
+                ForEach(Appearance.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Image(systemName: model.appearance.symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.secondary)
+                .frame(width: 26, height: 24).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("Appearance: \(model.appearance.title)")
+    }
 }
 
 struct Sidebar: View {
@@ -56,6 +74,7 @@ struct Sidebar: View {
         VStack(spacing: 0) {
             HStack(spacing: 2) {
                 Spacer()
+                AppearanceMenu(model: model, actions: actions)
                 IconButton(symbol: "arrow.clockwise", help: "Read sessions, history and GitHub now", action: actions.refresh)
             }
             .frame(height: Theme.titlebar).padding(.trailing, 8)
