@@ -161,3 +161,84 @@ private func episodeProblem(_ episodes: [Episode], covering events: [Date]) -> S
     let failure = try Explorer.shortestFailure(HistoryStep.allCases, depth: 4, replay: historyProblem)
     #expect(failure == nil, "\(failure.map(String.init(describing:)) ?? "")")
 }
+
+// MARK: camera
+
+private enum CameraStep: CaseIterable {
+    case click, allow, refuse, front, back, show, cover, graph, timeline, cameraFails, staleFailure
+}
+
+private struct CameraWorld {
+    var control = CameraControl()
+    var permission = CameraControl.Permission.unasked
+    var isPrompting = false
+    var isFront = false
+    var isVisible = false
+    var isGraph = true
+    var runningCamera: Int?
+    var lastRun = 0
+
+    mutating func take(_ step: CameraStep) -> String? {
+        let wasOn = control.isOn
+        switch step {
+        case .click:
+            send(.clicked(permission))
+            if wasOn, control.isOn || runningCamera != nil { return "still on after switching off" }
+        case .allow, .refuse: answer(step == .allow)
+        case .front, .back:
+            isFront = step == .front
+            send(.front(isFront))
+        case .show, .cover:
+            isVisible = step == .show
+            send(.visible(isVisible))
+        case .graph, .timeline:
+            isGraph = step == .graph
+            send(.graphShown(isGraph))
+        case .cameraFails:
+            guard let run = runningCamera else { return nil }
+            send(.failed(run: run))
+            if control.isOn { return "button still on after the camera failed" }
+        case .staleFailure:
+            send(.failed(run: lastRun - 1))
+            if control.isOn != wasOn { return "an old failure changed the current state" }
+        }
+        return problem
+    }
+
+    private mutating func answer(_ isGranted: Bool) {
+        guard isPrompting else { return }
+        isPrompting = false
+        permission = isGranted ? .granted : .refused
+        send(.answered(isGranted))
+    }
+
+    private mutating func send(_ event: CameraControl.Event) {
+        for effect in control.handle(event) {
+            switch effect {
+            case .start(let run):
+                runningCamera = run
+                lastRun = run
+            case .stop: runningCamera = nil
+            case .askPermission: isPrompting = true
+            case .openSettings: break
+            }
+        }
+    }
+
+    private var problem: String? {
+        let isAllowed = control.isOn && permission == .granted && isFront && isVisible && isGraph
+        if (runningCamera != nil) != isAllowed { return isAllowed ? "camera did not start" : "camera runs when it must not" }
+        if control.isRunning != (runningCamera != nil) { return "app and camera disagree" }
+        if lastRun > 0, control.accepts(run: lastRun - 1) { return "accepts frames from an earlier run" }
+        if lastRun > 0, control.accepts(run: lastRun) != (runningCamera != nil) { return "accepts frames after a stop" }
+        return nil
+    }
+}
+
+@Test func cameraRunsExactlyWhenItIsAllowedTo() {
+    let failure = Explorer.shortestFailure(CameraStep.allCases, depth: 5) { steps in
+        var world = CameraWorld()
+        return steps.lazy.compactMap { world.take($0) }.first
+    }
+    #expect(failure == nil, "\(failure.map(String.init(describing:)) ?? "")")
+}

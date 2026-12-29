@@ -1,19 +1,21 @@
 import Foundation
 import Testing
+import os
 
 @testable import GeistCore
 
 @Test func busPersistsAndDeliversToSubscribers() throws {
     let s = try tempStore()
     let bus = EventBus(store: s)
-    var got: [Event] = []
-    var focusOnly = 0
-    bus.subscribe { got.append($0) }
-    bus.subscribe(.focus) { _ in focusOnly += 1 }
+    let received = OSAllocatedUnfairLock(initialState: [Event]())
+    let focused = OSAllocatedUnfairLock(initialState: 0)
+    bus.subscribe { event in received.withLock { $0.append(event) } }
+    bus.subscribe(.focus) { _ in focused.withLock { $0 += 1 } }
     bus.emit(Event(.focus, ["app": "Chrome", "title": "Docs"]))
     bus.emit(Event(.idle, ["seconds": "300"]))
+    let got = received.withLock { $0 }
     #expect(got.count == 2)
-    #expect(focusOnly == 1)
+    #expect(focused.withLock { $0 } == 1)
     #expect(got[0].id != nil)
     let stored = try s.events()
     #expect(stored.count == 2)

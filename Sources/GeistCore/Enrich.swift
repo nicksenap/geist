@@ -1,8 +1,9 @@
 import Foundation
 import SQLite3
+import os
 
 public enum Enricher {
-    public struct GitHubItem: Equatable {
+    public struct GitHubItem: Equatable, Sendable {
         public var title: String
         public var isPR: Bool
         public var state: String
@@ -26,7 +27,7 @@ public enum Enricher {
         return GitHubItem(title: title, isPR: pr != nil, state: merged ? "merged" : state)
     }
 
-    public enum Lookup: Equatable {
+    public enum Lookup: Equatable, Sendable {
         case found(GitHubItem)
         case missing
         case failed
@@ -74,23 +75,20 @@ public enum Enricher {
     @discardableResult
     public static func github(
         store: Store, limit: Int = 40, staleAfter: TimeInterval = 6 * 3600,
-        fetch: ((String, Int) -> Lookup)? = nil
+        fetch: (@Sendable (String, Int) -> Lookup)? = nil
     ) throws -> Int {
         let todo = try store.entitiesToEnrich(limit: limit, before: Date().addingTimeInterval(-staleAfter))
         guard !todo.isEmpty else { return 0 }
         let tokens = fetch == nil ? tokens() : []
         if fetch == nil, tokens.isEmpty { return 0 }
-        var results = [Lookup](repeating: .failed, count: todo.count)
-        let lock = NSLock()
+        let results = OSAllocatedUnfairLock(initialState: [Lookup](repeating: .failed, count: todo.count))
         DispatchQueue.concurrentPerform(iterations: todo.count) { i in
             guard let r = reference(todo[i].key) else { return }
             let found = fetch?(r.repo, r.number) ?? Enricher.fetch(repo: r.repo, number: r.number, tokens: tokens)
-            lock.lock()
-            results[i] = found
-            lock.unlock()
+            results.withLock { $0[i] = found }
         }
         var n = 0
-        for (e, r) in zip(todo, results) {
+        for (e, r) in zip(todo, results.withLock { $0 }) {
             try store.setEnrichment(key: e.key, r)
             if case .found = r { n += 1 }
         }
@@ -107,7 +105,7 @@ extension Store {
     }
 
     func entitiesToEnrich(limit: Int, before: Date) throws -> [Entity] {
-        try q.sync {
+        try sync {
             try rows(
                 """
                 SELECT id,kind,key,name,url,first_seen,last_seen,mention_count FROM entities
@@ -119,7 +117,7 @@ extension Store {
     }
 
     func setEnrichment(key: String, _ result: Enricher.Lookup) throws {
-        try q.sync {
+        try sync {
             let now = Date().timeIntervalSince1970
             switch result {
             case .failed: try run("UPDATE entities SET enriched_at=? WHERE key=?", [now, key])
@@ -137,7 +135,7 @@ extension Store {
     }
 
     public func pendingLookups() throws -> Int {
-        try q.sync {
+        try sync {
             try scalarInt("SELECT count(*) FROM entities WHERE kind IN ('pr','issue') AND key LIKE 'github:%#%' AND enriched_at IS NULL")
         }
     }

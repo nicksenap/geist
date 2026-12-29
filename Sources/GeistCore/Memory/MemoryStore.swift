@@ -25,7 +25,7 @@ extension Store {
 
     @discardableResult
     public func insert(_ e: Episode) throws -> Int64 {
-        try q.sync {
+        try transaction {
             try run(
                 "INSERT INTO episodes(start,end,title,apps,urls,summary,focus_count) VALUES(?,?,?,?,?,?,?)",
                 [
@@ -41,7 +41,7 @@ extension Store {
     }
 
     public func episodes(since: Date, until: Date = Date(), limit: Int = 200) throws -> [Episode] {
-        try q.sync {
+        try sync {
             try rows(
                 """
                 SELECT id,start,end,title,apps,urls,summary,focus_count FROM episodes
@@ -52,13 +52,13 @@ extension Store {
     }
 
     public func episode(id: Int64) throws -> Episode? {
-        try q.sync {
+        try sync {
             try rows("SELECT id,start,end,title,apps,urls,summary,focus_count FROM episodes WHERE id=?", [id], map: episodeRow).first
         }
     }
 
     public func entities(between start: Date, and end: Date, limit: Int = 20) throws -> [Entity] {
-        try q.sync {
+        try sync {
             try rows(
                 """
                 SELECT e.id,e.kind,e.key,e.name,e.url,e.first_seen,e.last_seen,e.mention_count FROM entities e
@@ -73,10 +73,10 @@ extension Store {
         ).first
     }
 
-    func lastEpisode() throws -> Episode? { try q.sync { try lastEpisodeLocked() } }
+    func lastEpisode() throws -> Episode? { try sync { try lastEpisodeLocked() } }
 
     public func popLastEpisode() throws -> Episode? {
-        try q.sync {
+        try transaction {
             guard let e = try lastEpisodeLocked(), let id = e.id else { return nil }
             try run("DELETE FROM episodes WHERE id=?", [id])
             try run("DELETE FROM fts WHERE kind='episode' AND ref_id=?", [id])
@@ -99,7 +99,7 @@ extension Store {
 
     @discardableResult
     public func upsert(_ e: Entity) throws -> Int64 {
-        try q.sync {
+        try transaction {
             try run(
                 """
                 INSERT INTO entities(kind,key,name,url,first_seen,last_seen,mention_count) VALUES(?,?,?,?,?,?,0)
@@ -116,7 +116,7 @@ extension Store {
 
     @discardableResult
     public func mention(_ m: Mention) throws -> Bool {
-        try q.sync {
+        try transaction {
             let before = sqlite3_total_changes(db)
             try run(
                 "INSERT OR IGNORE INTO mentions(entity_id,kind,ref_id,ts,context) VALUES(?,?,?,?,?)",
@@ -132,19 +132,19 @@ extension Store {
     }
 
     public func entity(id: Int64) throws -> Entity? {
-        try q.sync {
+        try sync {
             try rows("SELECT id,kind,key,name,url,first_seen,last_seen,mention_count FROM entities WHERE id=?", [id], map: entityRow).first
         }
     }
     public func entity(key: String) throws -> Entity? {
-        try q.sync {
+        try sync {
             try rows("SELECT id,kind,key,name,url,first_seen,last_seen,mention_count FROM entities WHERE key=?", [key], map: entityRow)
                 .first
         }
     }
 
     public func entities(kind: EntityKind? = nil, since: Date? = nil, limit: Int = 100) throws -> [Entity] {
-        try q.sync {
+        try sync {
             var sql = "SELECT id,kind,key,name,url,first_seen,last_seen,mention_count FROM entities WHERE 1=1"
             var args: [Any?] = []
             if let kind {
@@ -162,7 +162,7 @@ extension Store {
     }
 
     public func mentions(entityID: Int64, since: Date? = nil, limit: Int = 50) throws -> [Mention] {
-        try q.sync {
+        try sync {
             try rows(
                 "SELECT entity_id,kind,ref_id,ts,context FROM mentions WHERE entity_id=? AND ts>=? ORDER BY ts DESC LIMIT ?",
                 [entityID, (since ?? .distantPast).timeIntervalSince1970, limit]
@@ -186,14 +186,14 @@ extension Store {
     }
 
     public func deleteEntity(id: Int64) throws {
-        try q.sync {
+        try transaction {
             try run("DELETE FROM mentions WHERE entity_id=?", [id])
             try run("DELETE FROM entities WHERE id=?", [id])
         }
     }
 
     public func distinctScreens(entityID: Int64) throws -> Int {
-        let rows: [(String, Double)] = try q.sync {
+        let rows: [(String, Double)] = try sync {
             try self.rows(
                 """
                 SELECT m.kind, m.ref_id, COALESCE(s.url,''), COALESCE(s.title,''), m.ts
@@ -229,14 +229,14 @@ extension Store {
 
     // MARK: refine state
 
-    public func state(_ k: String) throws -> String? { try q.sync { try scalarText("SELECT v FROM refine_state WHERE k=?", [k]) } }
+    public func state(_ k: String) throws -> String? { try sync { try scalarText("SELECT v FROM refine_state WHERE k=?", [k]) } }
     public func setState(_ k: String, _ v: String) throws {
-        try q.sync { try run("INSERT INTO refine_state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", [k, v]) }
+        try sync { try run("INSERT INTO refine_state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", [k, v]) }
     }
 
     public struct MemoryStats: Codable { public var episodes: Int, entities: Int, mentions: Int }
     public func memoryStats() throws -> MemoryStats {
-        try q.sync {
+        try sync {
             MemoryStats(
                 episodes: try scalarInt("SELECT count(*) FROM episodes"), entities: try scalarInt("SELECT count(*) FROM entities"),
                 mentions: try scalarInt("SELECT count(*) FROM mentions"))

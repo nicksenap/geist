@@ -1,4 +1,4 @@
-.PHONY: build release test explore install app run stop restart log clean help signing lint format check
+.PHONY: build release test explore race install app run stop restart log clean help signing lint format check
 
 BIN      := geist
 PREFIX   ?= $(HOME)/.local/bin
@@ -21,6 +21,9 @@ test:             ## Run unit tests
 
 explore:          ## Tests with the exhaustive models searched one step deeper (slow)
 	GEIST_EXTRA_DEPTH=1 swift test
+
+race:             ## Tests under Thread Sanitizer
+	swift test --sanitize=thread
 
 lint:             ## Formatting and SwiftLint (complexity, length, no comments); warnings fail
 	swift format lint --strict -r Sources Tests Package.swift

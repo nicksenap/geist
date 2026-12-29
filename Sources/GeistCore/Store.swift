@@ -14,28 +14,68 @@ public enum StoreError: Error, CustomStringConvertible {
 public final class Store: @unchecked Sendable {
     var db: OpaquePointer?
     let q = DispatchQueue(label: "geist.store")
+    let path: URL
+    private static let queueKey = DispatchSpecificKey<ObjectIdentifier>()
+    private var isInTransaction = false
+    var beforeStatement: (() throws -> Void)?
     var snapCache: [String: (id: Int64, text: String, depth: Int)] = [:]
 
-    public init(path: URL = Config.dbPath) throws {
+    public convenience init(path: URL = Config.dbPath) throws {
+        try self.init(path: path, beforeStatement: nil, prepare: { _ in })
+    }
+
+    init(path: URL, beforeStatement: (() throws -> Void)?, prepare: (OpaquePointer) -> Void) throws {
+        self.path = path
         var handle: OpaquePointer?
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
         guard sqlite3_open_v2(path.path, &handle, flags, nil) == SQLITE_OK, let h = handle else {
             throw StoreError.sqlite(String(cString: sqlite3_errmsg(handle)))
         }
         db = h
+        self.beforeStatement = beforeStatement
+        q.setSpecific(key: Self.queueKey, value: ObjectIdentifier(self))
+        sqlite3_busy_timeout(h, 5000)
+        prepare(h)
         try exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")
-        try migrate()
-        try migrateMemory()
-        try migrateEvents()
-        try migrateSessions()
-        try migrateVisits()
-        try migrateEnrichment()
-        try migrateMarks()
-        try migrateSnapshotDeltas()
+        try transaction {
+            try migrate()
+            try migrateMemory()
+            try migrateEvents()
+            try migrateSessions()
+            try migrateVisits()
+            try migrateEnrichment()
+            try migrateMarks()
+            try migrateSnapshotDeltas()
+        }
         Log.debug("store open \(path.path)", "store")
     }
 
     deinit { sqlite3_close(db) }
+
+    // MARK: access
+
+    func sync<T>(_ body: () throws -> T) rethrows -> T {
+        if DispatchQueue.getSpecific(key: Self.queueKey) == ObjectIdentifier(self) { return try body() }
+        return try q.sync(execute: body)
+    }
+
+    func transaction<T>(_ body: () throws -> T) throws -> T {
+        try sync {
+            if isInTransaction { return try body() }
+            try exec("BEGIN IMMEDIATE")
+            isInTransaction = true
+            defer { isInTransaction = false }
+            do {
+                let result = try body()
+                try exec("COMMIT")
+                return result
+            } catch {
+                try? exec("ROLLBACK")
+                snapCache.removeAll()
+                throw error
+            }
+        }
+    }
 
     // MARK: schema
 
@@ -60,7 +100,7 @@ public final class Store: @unchecked Sendable {
 
     @discardableResult
     public func insert(_ f: FocusEvent) throws -> Int64 {
-        try q.sync {
+        try transaction {
             try run(
                 "INSERT INTO focus(ts,app,bundle,title,url) VALUES(?,?,?,?,?)",
                 [f.ts.timeIntervalSince1970, f.app, f.bundleID, f.windowTitle, f.url])
@@ -72,7 +112,7 @@ public final class Store: @unchecked Sendable {
 
     @discardableResult
     public func insertIfChanged(_ s: Snapshot) throws -> Int64? {
-        try q.sync {
+        try transaction {
             let last = try scalarText(
                 "SELECT hash FROM snapshots WHERE bundle=? AND title=? ORDER BY ts DESC LIMIT 1",
                 [s.bundleID, s.windowTitle])
@@ -92,7 +132,7 @@ public final class Store: @unchecked Sendable {
     public func search(_ query: String, limit: Int = 20, since: Date? = nil, kinds: [Kind]? = nil) throws -> [Hit] {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty || trimmed == "*" { return try recent(limit: limit, since: since, kinds: kinds) }
-        return try q.sync {
+        return try sync {
             var sql = """
                 SELECT kind, ref_id, ts, app, title, url,
                        snippet(fts, 6, '«', '»', '…', 24) AS snip, bm25(fts, 0,0,0, 2.0, 4.0, 1.0, 1.0) AS score
@@ -120,7 +160,7 @@ public final class Store: @unchecked Sendable {
     }
 
     private func recent(limit: Int, since: Date?, kinds: [Kind]?) throws -> [Hit] {
-        try q.sync {
+        try sync {
             var sql = """
                 SELECT kind, ref_id, ts, app, title, url, substr(body,1,160) FROM fts
                 WHERE NOT (kind='focus' AND (title='' OR title LIKE '%[redacted]%'))
@@ -147,7 +187,7 @@ public final class Store: @unchecked Sendable {
     }
 
     public func timeline(since: Date, until: Date = Date(), limit: Int = 500, ascending: Bool = false) throws -> [FocusEvent] {
-        try q.sync {
+        try sync {
             try rows(
                 "SELECT id,ts,app,bundle,title,url FROM focus WHERE ts>=? AND ts<=? ORDER BY ts \(ascending ? "ASC" : "DESC") LIMIT ?",
                 [since.timeIntervalSince1970, until.timeIntervalSince1970, limit]
@@ -162,11 +202,11 @@ public final class Store: @unchecked Sendable {
     }
 
     public func snapshot(id: Int64) throws -> Snapshot? {
-        try q.sync { try snapshotsLocked("SELECT id,ts,app,bundle,title,url,text,hash,delta FROM snapshots WHERE id=?", [id]).first }
+        try sync { try snapshotsLocked("SELECT id,ts,app,bundle,title,url,text,hash,delta FROM snapshots WHERE id=?", [id]).first }
     }
 
     public func snapshots(since: Date, limit: Int = 200) throws -> [Snapshot] {
-        try q.sync {
+        try sync {
             try snapshotsLocked(
                 "SELECT id,ts,app,bundle,title,url,text,hash,delta FROM snapshots WHERE ts>=? ORDER BY ts DESC LIMIT ?",
                 [since.timeIntervalSince1970, limit])
@@ -193,7 +233,7 @@ public final class Store: @unchecked Sendable {
 
     public struct Stats: Codable { public var focus: Int, snapshots: Int, dbBytes: Int64 }
     public func stats() throws -> Stats {
-        try q.sync {
+        try sync {
             let f = try scalarInt("SELECT count(*) FROM focus")
             let s = try scalarInt("SELECT count(*) FROM snapshots")
             let size = (try? FileManager.default.attributesOfItem(atPath: Config.dbPath.path)[.size] as? Int64) ?? 0
@@ -202,7 +242,7 @@ public final class Store: @unchecked Sendable {
     }
 
     public func prune(_ c: Config) throws {
-        try q.sync {
+        try transaction {
             func cut(_ days: Int) -> Double? { days > 0 ? Date().addingTimeInterval(-Double(days) * 86400).timeIntervalSince1970 : nil }
             if let t = cut(c.retainFocusDays) {
                 try run("DELETE FROM fts WHERE kind='focus' AND ts<?", [t])
@@ -227,6 +267,7 @@ public final class Store: @unchecked Sendable {
     }
 
     func exec(_ sql: String) throws {
+        try beforeStatement?()
         var err: UnsafeMutablePointer<CChar>?
         guard sqlite3_exec(db, sql, nil, nil, &err) == SQLITE_OK else {
             let m = err.map { String(cString: $0) } ?? "?"
@@ -237,6 +278,7 @@ public final class Store: @unchecked Sendable {
     }
 
     private func prepare(_ sql: String, _ args: [Any?]) throws -> OpaquePointer {
+        try beforeStatement?()
         var st: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK, let s = st else {
             let m = String(cString: sqlite3_errmsg(db))

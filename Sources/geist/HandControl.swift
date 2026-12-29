@@ -7,12 +7,12 @@ import SwiftUI
 final class HandControl: ObservableObject {
     @Published private(set) var isOn = false
     @Published private(set) var visibleHands = 0
-    var isGraphShown = true { didSet { refresh() } }
+    var isGraphShown = true { didSet { send(.graphShown(isGraphShown)) } }
     weak var view: GraphView?
     private var gesture = HandGesture()
-    private var isRunning = false
-    private lazy var tracker = HandTracker { [weak self] frame in
-        DispatchQueue.main.async { MainActor.assumeIsolated { self?.receive(frame) } }
+    private var control = CameraControl()
+    private lazy var tracker = HandTracker { [weak self] report in
+        DispatchQueue.main.async { MainActor.assumeIsolated { self?.receive(report) } }
     }
 
     init() {
@@ -22,47 +22,71 @@ final class HandControl: ObservableObject {
         ]
         for name in changes {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refresh() }
+                MainActor.assumeIsolated { self?.checkWindow() }
             }
         }
     }
 
     func toggle() {
-        if isOn {
-            isOn = false
-            return refresh()
-        }
+        checkWindow()
         switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized: turnOn()
-        case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .video) { granted in
-                DispatchQueue.main.async { MainActor.assumeIsolated { if granted { self.turnOn() } } }
+        case .authorized: send(.clicked(.granted))
+        case .notDetermined: send(.clicked(.unasked))
+        default: send(.clicked(.refused))
+        }
+    }
+
+    private func checkWindow() {
+        send(.front(NSApp.isActive))
+        send(.visible(view?.window?.occlusionState.contains(.visible) ?? false))
+    }
+
+    private func send(_ event: CameraControl.Event) {
+        let effects = control.handle(event)
+        if isOn != control.isOn { isOn = control.isOn }
+        effects.forEach(perform)
+    }
+
+    private func perform(_ effect: CameraControl.Effect) {
+        switch effect {
+        case .start(let run):
+            reset()
+            Log.info("camera on", "hands")
+            tracker.start(run: run)
+        case .stop:
+            reset()
+            Log.info("camera off", "hands")
+            tracker.stop()
+        case .askPermission:
+            AVCaptureDevice.requestAccess(for: .video) { isGranted in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self.answer(isGranted) } }
             }
-        default:
+        case .openSettings:
             guard let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") else { return }
             NSWorkspace.shared.open(settings)
         }
     }
 
-    private func turnOn() {
-        isOn = true
-        refresh()
+    private func answer(_ isGranted: Bool) {
+        checkWindow()
+        send(.answered(isGranted))
     }
 
-    private func refresh() {
-        let isVisible = view?.window?.occlusionState.contains(.visible) ?? false
-        let wanted = isOn && isGraphShown && NSApp.isActive && isVisible
-        guard wanted != isRunning else { return }
-        isRunning = wanted
+    private func reset() {
         gesture = HandGesture()
         view?.handCursors = []
         visibleHands = 0
-        Log.info(wanted ? "camera on" : "camera off", "hands")
-        if wanted { tracker.start() } else { tracker.stop() }
     }
 
-    private func receive(_ frame: HandTracker.Frame) {
-        guard isRunning, let view else { return }
+    private func receive(_ report: HandTracker.Report) {
+        switch report {
+        case .failed(let run): send(.failed(run: run))
+        case .frame(let frame, let run): if control.accepts(run: run) { follow(frame) }
+        }
+    }
+
+    private func follow(_ frame: HandTracker.Frame) {
+        guard let view else { return }
         let motion = gesture.update(frame.hands)
         let mapping = HandMapping(size: view.bounds.size, aspect: frame.aspect)
         if let motion {

@@ -11,13 +11,17 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     var window: NSWindow?
     var statusItem: NSStatusItem?
     var timer: Timer?
+    private var beats = 0
     var initialSelection: String?
 
     init(store: Store, config: Config) {
         self.store = store
         self.config = config
-        recorder = Recorder(store: store, config: config)
-        model = GraphModel(store: store)
+        let model = GraphModel(store: store)
+        self.model = model
+        recorder = Recorder(store: store, config: config) { [weak model] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { model?.reload() } }
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -29,17 +33,19 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         item.menu = NSMenu()
         item.menu?.delegate = self
         statusItem = item
-        recorder.onRefine = { [weak self] in DispatchQueue.main.async { self?.model.reload() } }
         if !AXElement.trusted { _ = AXElement.requestTrust() }
         tick()
-        var n = 0
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            n += 1
-            MainActor.assumeIsolated { self?.tick(refine: n % 24 == 0) }
+            MainActor.assumeIsolated { self?.beat() }
         }
         refine()
         showWindow()
         if let id = initialSelection { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.model.select(id) } }
+    }
+
+    private func beat() {
+        beats += 1
+        tick(refine: beats % 24 == 0)
     }
 
     private func tick(refine wantRefine: Bool = false) {

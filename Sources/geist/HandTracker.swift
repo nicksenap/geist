@@ -2,21 +2,29 @@ import AVFoundation
 import GeistCore
 import Vision
 
-final class HandTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
-    struct Frame {
+final class HandTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+    struct Frame: Sendable {
         let hands: [HandSample]
         let aspect: CGFloat
     }
 
+    enum Report: Sendable {
+        case frame(Frame, run: Int)
+        case failed(run: Int)
+    }
+
     private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "geist.hands", qos: .userInteractive)
-    private let onFrame: (Frame) -> Void
+    private let onReport: @Sendable (Report) -> Void
     private var isConfigured = false
     private var framesSinceReport = 0
+    private var run = 0
 
-    init(onFrame: @escaping (Frame) -> Void) {
-        self.onFrame = onFrame
+    init(onReport: @escaping @Sendable (Report) -> Void) {
+        self.onReport = onReport
         super.init()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(sessionFailed), name: AVCaptureSession.runtimeErrorNotification, object: session)
     }
 
     static var camera: AVCaptureDevice? {
@@ -24,16 +32,26 @@ final class HandTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
             .devices.first { !$0.isContinuityCamera }
     }
 
-    func start() {
+    func start(run: Int) {
         queue.async { [self] in
+            self.run = run
             if !isConfigured { isConfigured = configure() }
             if isConfigured, !session.isRunning { session.startRunning() }
+            if !session.isRunning { onReport(.failed(run: run)) }
         }
     }
 
     func stop() {
         queue.async { [self] in
             if session.isRunning { session.stopRunning() }
+        }
+    }
+
+    @objc private func sessionFailed(_ notification: Notification) {
+        let reason = "\(notification.userInfo?[AVCaptureSessionErrorKey] ?? "unknown")"
+        queue.async { [self] in
+            Log.error("the camera stopped: \(reason)", "hands")
+            onReport(.failed(run: run))
         }
     }
 
@@ -64,7 +82,7 @@ final class HandTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
             let seen = try Self.detect(in: VNImageRequestHandler(cvPixelBuffer: image))
             let hands = seen.compactMap { Self.sample($0, aspect: aspect) }
             report(seen, usable: hands)
-            onFrame(Frame(hands: hands, aspect: aspect))
+            onReport(.frame(Frame(hands: hands, aspect: aspect), run: run))
         } catch {
             Log.error("hand detection failed: \(error)", "hands")
         }

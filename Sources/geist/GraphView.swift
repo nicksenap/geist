@@ -126,16 +126,19 @@ final class GraphView: NSView {
     private func animate() {
         guard timer == nil, !layout.settled else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
-            guard let self else { return timer.invalidate() }
-            self.layout.tick()
-            self.layout.tick()
-            if !self.userMoved, self.drag == nil { self.fit() }
-            self.needsDisplay = true
-            if self.layout.settled {
-                timer.invalidate()
-                self.timer = nil
-            }
+            if self == nil { return timer.invalidate() }
+            MainActor.assumeIsolated { self?.advance() }
         }
+    }
+
+    private func advance() {
+        layout.tick()
+        layout.tick()
+        if !userMoved, drag == nil { fit() }
+        needsDisplay = true
+        guard layout.settled else { return }
+        timer?.invalidate()
+        timer = nil
     }
 
     func settle() {

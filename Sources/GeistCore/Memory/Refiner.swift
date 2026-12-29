@@ -5,6 +5,10 @@ public enum Refiner {
 
     @discardableResult
     public static func refreshEpisodes(store: Store, now: Date = Date(), bus: EventBus? = nil) throws -> Int {
+        try store.transaction { try rewriteLastEpisode(store: store, now: now, bus: bus) }
+    }
+
+    private static func rewriteLastEpisode(store: Store, now: Date, bus: EventBus?) throws -> Int {
         var from = Date().addingTimeInterval(-14 * 86400)
         var reopened: Episode?
         if let last = try store.lastEpisode() {
@@ -39,8 +43,11 @@ public enum Refiner {
             var ent = e
             ent.firstSeen = ts
             ent.lastSeen = ts
-            let id = try store.upsert(ent)
-            if try store.mention(Mention(entityID: id, kind: kind, refID: ref, ts: ts, context: ctx)) { new += 1 }
+            let isNew = try store.transaction {
+                let id = try store.upsert(ent)
+                return try store.mention(Mention(entityID: id, kind: kind, refID: ref, ts: ts, context: ctx))
+            }
+            if isNew { new += 1 }
         }
         for f in try store.timeline(since: since, until: now, limit: 20_000, ascending: true) where f.windowTitle != "[redacted]" {
             guard let id = f.id, let u = f.url, let e = Extractor.primaryEntity(url: u, title: f.windowTitle) else { continue }
@@ -68,12 +75,17 @@ public enum Refiner {
         public var changed: Bool { episodes + mentions + sessions + enriched > 0 }
     }
 
-    private static let running = NSLock()
+    @discardableResult
+    public static func run(
+        store: Store, config: Config, bus: EventBus? = nil, enrichLimit: Int = 40, waiting: Bool = false
+    ) throws -> Result {
+        guard let lock = FileLock(path: store.path.path + ".refine", waiting: waiting) else { return Result() }
+        defer { lock.unlock() }
+        return try pass(store: store, config: config, bus: bus, enrichLimit: enrichLimit)
+    }
 
     @discardableResult
-    public static func run(store: Store, config: Config, bus: EventBus? = nil, enrichLimit: Int = 40) throws -> Result {
-        guard running.try() else { return Result() }
-        defer { running.unlock() }
+    static func pass(store: Store, config: Config, bus: EventBus? = nil, enrichLimit: Int = 40) throws -> Result {
         var result = Result()
         result.episodes = try refreshEpisodes(store: store, bus: bus)
         result.mentions = try refreshEntities(store: store)

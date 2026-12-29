@@ -26,11 +26,7 @@ public enum PiSessions {
     static let fileWritingTools: Set<String> = ["write", "edit"]
     static let parserVersion = "2"
 
-    static let iso: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
+    static let iso = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 
     public static func parse(path: String) -> Parsed? {
         guard let data = FileManager.default.contents(atPath: path) else { return nil }
@@ -90,8 +86,10 @@ public enum PiSessions {
     public static func ingest(store: Store, config: Config) throws -> (sessions: Int, mentions: Int) {
         guard !config.piSessionsDir.isEmpty else { return (0, 0) }
         if try store.state("sessions.parser") != parserVersion {
-            try store.forgetSessionMentions()
-            try store.setState("sessions.parser", parserVersion)
+            try store.transaction {
+                try store.forgetSessionMentions()
+                try store.setState("sessions.parser", parserVersion)
+            }
         }
         let known = try store.sessionStamps()
         var sessions = 0
@@ -106,11 +104,11 @@ public enum PiSessions {
             let cwd = parsed.session.cwd
             let checkedOut = repos[cwd] ?? PiSessions.repos(at: cwd)
             repos[cwd] = checkedOut
-            mentions += try record(parsed, repos: checkedOut, stamp: stamp, in: store)
+            mentions += try store.transaction { try record(parsed, repos: checkedOut, stamp: stamp, in: store) }
             sessions += 1
         }
+        try store.recountMentions()
         if sessions > 0 {
-            try store.recountMentions()
             Log.info("pi sessions: \(sessions) read, +\(mentions) mentions", "sessions")
         }
         return (sessions, mentions)
@@ -162,7 +160,7 @@ struct SessionParser {
     private var seen = Set<String>()
 
     mutating func read(_ object: [String: Any]) {
-        let ts = (object["timestamp"] as? String).flatMap(PiSessions.iso.date(from:))
+        let ts = (object["timestamp"] as? String).flatMap { try? PiSessions.iso.parse($0) }
         switch object["type"] as? String {
         case "session":
             sid = object["id"] as? String ?? ""
@@ -233,7 +231,7 @@ extension Store {
     }
 
     func sessionStamps() throws -> [String: (mtime: Double, size: Int64)] {
-        try q.sync {
+        try sync {
             var out: [String: (mtime: Double, size: Int64)] = [:]
             for r in try rows(
                 "SELECT path, mtime, size FROM sessions", [],
@@ -244,7 +242,7 @@ extension Store {
     }
 
     func stampSession(path: String, mtime: Double, size: Int64) throws {
-        try q.sync {
+        try sync {
             try run(
                 """
                 INSERT INTO sessions(path,mtime,size) VALUES(?,?,?)
@@ -256,7 +254,7 @@ extension Store {
 
     @discardableResult
     func upsert(_ s: AgentSession, mtime: Double, size: Int64) throws -> Int64 {
-        try q.sync {
+        try transaction {
             try run(
                 """
                 INSERT INTO sessions(sid,path,cwd,start,end,title,turns,mtime,size) VALUES(?,?,?,?,?,?,?,?,?)
@@ -268,18 +266,18 @@ extension Store {
     }
 
     func forgetSessionMentions() throws {
-        try q.sync {
+        try transaction {
             try run("DELETE FROM mentions WHERE kind='session'", [])
             try run("UPDATE sessions SET mtime=0", [])
         }
     }
 
     func forgetMentions(ofSession ref: Int64) throws {
-        try q.sync { try run("DELETE FROM mentions WHERE kind='session' AND ref_id=?", [ref]) }
+        try sync { try run("DELETE FROM mentions WHERE kind='session' AND ref_id=?", [ref]) }
     }
 
     func recountMentions() throws {
-        try q.sync {
+        try transaction {
             try run("UPDATE entities SET mention_count=(SELECT count(*) FROM mentions m WHERE m.entity_id=entities.id)", [])
             try run("DELETE FROM entities WHERE mention_count=0 AND key NOT IN (SELECT key FROM marks)", [])
         }
@@ -295,7 +293,7 @@ extension Store {
     }
 
     public func sessions(since: Date = .distantPast, limit: Int = 5000) throws -> [AgentSession] {
-        try q.sync {
+        try sync {
             try rows(
                 "SELECT \(Store.sessionCols) FROM sessions WHERE sid IS NOT NULL AND end>=? ORDER BY end DESC LIMIT ?",
                 [since.timeIntervalSince1970, limit], map: sessionRow)
@@ -303,7 +301,7 @@ extension Store {
     }
 
     public func session(sid: String) throws -> AgentSession? {
-        try q.sync {
+        try sync {
             try rows("SELECT \(Store.sessionCols) FROM sessions WHERE sid=? ORDER BY end DESC LIMIT 1", [sid], map: sessionRow).first
         }
     }

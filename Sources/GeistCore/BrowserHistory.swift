@@ -76,21 +76,28 @@ public enum BrowserHistory {
                 guard v.url.hasPrefix("http"), let host = URL(string: v.url)?.host else { return false }
                 return !config.isDenied(bundleID: "", title: v.title, url: v.url) && !host.isEmpty
             }
-            let ids = try store.insert(kept)
-            for (v, id) in zip(kept, ids) {
-                guard var e = Extractor.primaryEntity(url: v.url, title: v.title) else { continue }
-                e.firstSeen = v.ts
-                e.lastSeen = v.ts
-                let eid = try store.upsert(e)
-                if try store.mention(Mention(entityID: eid, kind: .visit, refID: id, ts: v.ts, context: Segmenter.cleanTitle(v.title))) {
-                    mentions += 1
-                }
+            mentions += try store.transaction {
+                let added = try record(kept, in: store)
+                if r.cursor != 0 { try store.setState(key, String(r.cursor)) }
+                return added
             }
             visits += kept.count
-            if r.cursor != 0 { try store.setState(key, String(r.cursor)) }
         }
         if visits > 0 { Log.info("browser history: +\(visits) visits, +\(mentions) mentions", "history") }
         return (visits, mentions)
+    }
+
+    private static func record(_ visits: [Visit], in store: Store) throws -> Int {
+        var mentions = 0
+        for (v, id) in zip(visits, try store.insert(visits)) {
+            guard var e = Extractor.primaryEntity(url: v.url, title: v.title) else { continue }
+            e.firstSeen = v.ts
+            e.lastSeen = v.ts
+            let eid = try store.upsert(e)
+            let mention = Mention(entityID: eid, kind: .visit, refID: id, ts: v.ts, context: Segmenter.cleanTitle(v.title))
+            if try store.mention(mention) { mentions += 1 }
+        }
+        return mentions
     }
 }
 
@@ -105,29 +112,19 @@ extension Store {
 
     func insert(_ visits: [Visit]) throws -> [Int64] {
         guard !visits.isEmpty else { return [] }
-        return try q.sync {
-            try exec("BEGIN")
-            do {
-                var ids: [Int64] = []
-                ids.reserveCapacity(visits.count)
-                for v in visits {
-                    try run(
-                        "INSERT INTO visits(ts,url,title,profile) VALUES(?,?,?,?)", [v.ts.timeIntervalSince1970, v.url, v.title, v.profile])
-                    let id = sqlite3_last_insert_rowid(db)
-                    ids.append(id)
-                    try index(kind: .visit, id: id, ts: v.ts, app: v.profile, title: v.title, url: v.url)
-                }
-                try exec("COMMIT")
-                return ids
-            } catch {
-                try? exec("ROLLBACK")
-                throw error
+        return try transaction {
+            try visits.map { v in
+                try run(
+                    "INSERT INTO visits(ts,url,title,profile) VALUES(?,?,?,?)", [v.ts.timeIntervalSince1970, v.url, v.title, v.profile])
+                let id = sqlite3_last_insert_rowid(db)
+                try index(kind: .visit, id: id, ts: v.ts, app: v.profile, title: v.title, url: v.url)
+                return id
             }
         }
     }
 
     public func visits(since: Date, until: Date = Date(), limit: Int = 20_000) throws -> [Visit] {
-        try q.sync {
+        try sync {
             try rows(
                 "SELECT id,ts,url,title,profile FROM visits WHERE ts>=? AND ts<=? ORDER BY ts LIMIT ?",
                 [since.timeIntervalSince1970, until.timeIntervalSince1970, limit]

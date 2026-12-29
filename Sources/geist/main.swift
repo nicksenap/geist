@@ -30,7 +30,7 @@ struct Ingest: ParsableCommand {
     func run() throws {
         let store = try Store()
         let config = Config.load()
-        let r = try Refiner.run(store: store, config: config, enrichLimit: 60)
+        let r = try Refiner.run(store: store, config: config, enrichLimit: 60, waiting: true)
         var looked = r.enriched
         var pending = config.githubLookup ? try store.pendingLookups() : 0
         while pending > 0 {

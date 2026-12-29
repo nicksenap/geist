@@ -2,15 +2,15 @@ import Foundation
 import os
 
 public enum Log {
-    public enum Level: String, Comparable, CaseIterable {
+    public enum Level: String, Comparable, CaseIterable, Sendable {
         case debug, info, warn, error
         var rank: Int { Level.allCases.firstIndex(of: self) ?? 0 }
         public static func < (a: Level, b: Level) -> Bool { a.rank < b.rank }
     }
 
     public static var path: URL { Config.dir.appendingPathComponent("geist.log") }
-    public static var minLevel: Level = ProcessInfo.processInfo.environment["GEIST_DEBUG"] != nil ? .debug : .info
-    public static var echoToStderr = ProcessInfo.processInfo.environment["GEIST_VERBOSE"] != nil
+    public static let minLevel: Level = ProcessInfo.processInfo.environment["GEIST_DEBUG"] != nil ? .debug : .info
+    public static let echoToStderr = ProcessInfo.processInfo.environment["GEIST_VERBOSE"] != nil
     static let maxBytes = 10_000_000
     static let q = DispatchQueue(label: "geist.log")
     static let osl = Logger(subsystem: "dev.geist", category: "geist")
@@ -19,7 +19,7 @@ public enum Log {
         f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
         return f
     }()
-    static var handle: FileHandle?
+    nonisolated(unsafe) private static var handle: FileHandle?
 
     public static func debug(_ m: @autoclosure () -> String, _ tag: String = "") { write(.debug, tag, m) }
     public static func info(_ m: @autoclosure () -> String, _ tag: String = "") { write(.info, tag, m) }

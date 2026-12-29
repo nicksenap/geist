@@ -47,7 +47,7 @@ struct AppActions {
     let refresh: () -> Void
     let togglePause: () -> Void
     let grantAccessibility: () -> Void
-    let setAppearance: (Appearance) -> Void
+    let setAppearance: @MainActor (Appearance) -> Void
 }
 
 struct AppearanceMenu: View {
@@ -55,7 +55,7 @@ struct AppearanceMenu: View {
     let actions: AppActions
     var body: some View {
         Menu {
-            Picker("Appearance", selection: Binding(get: { model.appearance }, set: actions.setAppearance)) {
+            Picker("Appearance", selection: Binding(get: { model.appearance }, set: { actions.setAppearance($0) })) {
                 ForEach(Appearance.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
             }
             .pickerStyle(.inline)

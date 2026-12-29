@@ -9,9 +9,9 @@ private let scratch: URL = {
     return directory
 }()
 
-func tempStore() throws -> Store {
-    try Store(path: scratch.appendingPathComponent("\(UUID().uuidString).db"))
-}
+func tempDatabase() -> URL { scratch.appendingPathComponent("\(UUID().uuidString).db") }
+
+func tempStore() throws -> Store { try Store(path: tempDatabase()) }
 
 func memoryStore() throws -> Store {
     _ = scratch

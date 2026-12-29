@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import SQLite3
+import os
 
 public struct Event: Codable, Sendable {
     public enum Kind: String, Codable, Sendable, CaseIterable {
@@ -28,26 +29,25 @@ public struct Event: Codable, Sendable {
     }
 }
 
-public final class EventBus: @unchecked Sendable {
+public final class EventBus: Sendable {
+    private struct Subscriber: Sendable {
+        let kind: Event.Kind?
+        let receive: @Sendable (Event) -> Void
+    }
+
     public let store: Store
-    private var subs: [(Event.Kind?, (Event) -> Void)] = []
-    private let lock = NSLock()
+    private let subscribers = OSAllocatedUnfairLock(initialState: [Subscriber]())
     public init(store: Store) { self.store = store }
 
-    public func subscribe(_ kind: Event.Kind? = nil, _ f: @escaping (Event) -> Void) {
-        lock.lock()
-        subs.append((kind, f))
-        lock.unlock()
+    public func subscribe(_ kind: Event.Kind? = nil, _ receive: @escaping @Sendable (Event) -> Void) {
+        subscribers.withLock { $0.append(Subscriber(kind: kind, receive: receive)) }
     }
 
     @discardableResult
     public func emit(_ e: Event) -> Event {
         var ev = e
         ev.id = try? store.insert(e)
-        lock.lock()
-        let s = subs
-        lock.unlock()
-        for (k, f) in s where k == nil || k == e.kind { f(ev) }
+        for subscriber in subscribers.withLock({ $0 }) where subscriber.kind == nil || subscriber.kind == e.kind { subscriber.receive(ev) }
         return ev
     }
 }
@@ -63,7 +63,7 @@ extension Store {
 
     @discardableResult
     public func insert(_ e: Event) throws -> Int64 {
-        try q.sync {
+        try sync {
             let data = (try? JSONSerialization.data(withJSONObject: e.data)).map { String(utf8: $0) } ?? "{}"
             try run("INSERT INTO events(ts,kind,data) VALUES(?,?,?)", [e.ts.timeIntervalSince1970, e.kind.rawValue, data])
             return sqlite3_last_insert_rowid(db)
@@ -71,7 +71,7 @@ extension Store {
     }
 
     public func events(afterID: Int64 = 0, since: Date? = nil, kinds: [Event.Kind]? = nil, limit: Int = 500) throws -> [Event] {
-        try q.sync {
+        try sync {
             var sql = "SELECT id,ts,kind,data FROM events WHERE id>?"
             var args: [Any?] = [afterID]
             if let since {
@@ -96,7 +96,7 @@ extension Store {
     }
 
     public func lastEventID() throws -> Int64 {
-        try q.sync { try rows("SELECT COALESCE(max(id),0) FROM events", []) { sqlite3_column_int64($0, 0) }.first ?? 0 }
+        try sync { try rows("SELECT COALESCE(max(id),0) FROM events", []) { sqlite3_column_int64($0, 0) }.first ?? 0 }
     }
 
     func pruneEvents(days: Int = 7) throws {

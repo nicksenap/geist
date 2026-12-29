@@ -1,6 +1,6 @@
 import CoreGraphics
 
-public struct HandSample: Equatable {
+public struct HandSample: Equatable, Sendable {
     public let grip: CGPoint
     public let pinch: CGFloat
 

@@ -10,7 +10,7 @@ public struct AXElement {
 
     public static var trusted: Bool { AXIsProcessTrusted() }
     public static func requestTrust() -> Bool {
-        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         return AXIsProcessTrustedWithOptions(opts)
     }
 

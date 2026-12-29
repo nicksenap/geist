@@ -22,7 +22,7 @@ public struct Timeline: Sendable {
 
 extension Store {
     public func timeline(since: Date, until: Date = Date(), maxRows: Int = 400) throws -> Timeline {
-        try q.sync {
+        try sync {
             let from = since.timeIntervalSince1970
             let to = until.timeIntervalSince1970
             let marks = try marksLocked()

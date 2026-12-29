@@ -9,7 +9,7 @@ extension Store {
     }
 
     public func setMark(key: String, _ mark: Mark?, note: String? = nil) throws {
-        try q.sync {
+        try sync {
             guard let mark else {
                 try run("DELETE FROM marks WHERE key=?", [key])
                 return
@@ -52,14 +52,14 @@ extension Store {
     }
 
     public func graph(since: Date, maxGroup: Int = 8) throws -> Graph {
-        try q.sync {
+        try sync {
             var builder = GraphBuilder(try graphInputsLocked(since: since.timeIntervalSince1970), maxGroup: maxGroup)
             return builder.build()
         }
     }
 
     public func nodeDetail(key: String, limit: Int = 60) throws -> NodeDetail? {
-        try q.sync {
+        try sync {
             let mark = try marksLocked()[key]
             let isSession = key.hasPrefix("pi:")
             var detail = try isSession ? sessionDetailLocked(key: key, limit: limit) : entityDetailLocked(key: key, limit: limit)

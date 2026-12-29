@@ -74,12 +74,16 @@ Agent sessions as bars, screen episodes as a strip, then one row per entity with
 make check    # swift-format, SwiftLint, tests
 make format   # reformat and apply automatic fixes
 make explore  # tests, with the models below searched one step deeper
+make race     # tests under Thread Sanitizer
 ```
 
-Besides example tests there are two kinds that look for cases nobody thought of:
+Besides example tests there are three kinds that look for cases nobody thought of:
 
 - **Property tests** (`PropertyTests.swift`, with [swift-property-based](https://github.com/x-sheep/swift-property-based)): random input, a rule that must always hold, and a shrunk example when it does not. A failure prints a `.fixedSeed` that reproduces it.
-- **Model tests** (`ModelTests.swift`): every possible sequence of steps up to a fixed length, run against the real code and an in-memory database, reporting the shortest one that breaks a rule. They cover the hand gesture, snapshot storage and pruning, and episode refinement.
+- **Model tests** (`ModelTests.swift`): every possible sequence of steps up to a fixed length, run against the real code and an in-memory database, reporting the shortest one that breaks a rule. They cover the hand gesture, when the camera may run, snapshot storage and pruning, and episode refinement.
+- **Concurrency tests** (`ConcurrencyTests.swift`): two connections to one database, swapped at every SQL statement in turn, as when `geist ingest` runs beside the app; and a crash at every statement, after which the next run must repair everything.
+
+The package builds in Swift 6 language mode, so most data races are compile errors. The exceptions are marked: `Store` and `HandTracker` are `@unchecked Sendable` and `Log.handle` is `nonisolated(unsafe)`, each confined to its own queue. `Store.transaction` is for writes that belong together.
 
 `.swiftlint.yml` caps cyclomatic complexity at 10 (error at 15), function bodies at 50 lines, files at 450, lines at 140, and flags comments other than `// MARK:`. `.swift-format` owns layout.
 
