@@ -54,6 +54,10 @@ Browser-history visits add nodes and weight but no edge of their own: pages open
 
 Click a node for where it was seen; double-click to open it. **Revisit later** keeps a node whatever the time range, with a note, and lists it in the sidebar. **Hide** removes one; bring it back from *Hidden* in the sidebar. Drag to pan, scroll or pinch to zoom (⌘-scroll with a trackpad), drag a node to move it.
 
+### Hand control
+
+The hand button above the graph turns on the Mac's built-in camera (off at every launch). Pinch thumb and index finger and move to pan; pinch with both hands and pull them apart or together to zoom. Apple's Vision framework finds the hands on this Mac, no frame is saved, and the camera stops whenever Geist is not in front or the graph is not showing.
+
 ## The timeline
 
 Agent sessions as bars, screen episodes as a strip, then one row per entity with a dot for each sighting, most recently seen first. Scroll sideways through time, pinch or ⌘-scroll to zoom. The sidebar's kinds, filters and search apply to both views.

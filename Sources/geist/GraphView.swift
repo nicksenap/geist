@@ -64,6 +64,7 @@ final class GraphView: NSView {
     var offset = CGPoint.zero
     var selected: String? { didSet { needsDisplay = true } }
     var search = "" { didSet { needsDisplay = true } }
+    var handCursors: [HandCursor] = [] { didSet { if handCursors != oldValue { needsDisplay = true } } }
     var onSelect: ((String?) -> Void)?
     var onOpen: ((GraphNode) -> Void)?
 
@@ -249,7 +250,14 @@ final class GraphView: NSView {
         needsDisplay = true
     }
 
-    private func zoom(by factor: CGFloat, at point: CGPoint) {
+    func pan(by delta: CGVector) {
+        offset.x += delta.dx
+        offset.y += delta.dy
+        userMoved = true
+        needsDisplay = true
+    }
+
+    func zoom(by factor: CGFloat, at point: CGPoint) {
         let anchor = world(point)
         userMoved = true
         zoom = min(max(zoom * factor, 0.05), 6)
@@ -260,10 +268,7 @@ final class GraphView: NSView {
     override func scrollWheel(with event: NSEvent) {
         let isTrackpad = event.hasPreciseScrollingDeltas
         if isTrackpad, !event.modifierFlags.contains(.command) {
-            offset.x += event.scrollingDeltaX
-            offset.y += event.scrollingDeltaY
-            userMoved = true
-            needsDisplay = true
+            pan(by: CGVector(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY))
         } else {
             zoom(by: pow(1.0025, event.scrollingDeltaY * (isTrackpad ? 1 : 12)), at: convert(event.locationInWindow, from: nil))
         }

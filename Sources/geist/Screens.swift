@@ -206,6 +206,7 @@ struct PaneHeader: View {
             SearchField(text: $model.search)
             Spacer()
             Text(model.summary).font(.system(size: 12)).foregroundStyle(Theme.secondary).monospacedDigit().lineLimit(1)
+            if model.mode == .graph { HandButton(hands: model.hands) }
             IconButton(symbol: "arrow.up.left.and.arrow.down.right", help: "Fit everything in view") { model.fit() }
         }
         .padding(.horizontal, 12).frame(height: 40)

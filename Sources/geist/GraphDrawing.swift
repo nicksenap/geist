@@ -41,6 +41,7 @@ extension GraphView {
         drawEdges(context, points, highlight)
         let labels = drawNodes(context, points, highlight)
         drawLabels(context, labels, highlight)
+        drawHands(context)
     }
 
     private func makeHighlight() -> Highlight {

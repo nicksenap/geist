@@ -18,7 +18,14 @@ struct KindCount: Identifiable {
 @MainActor
 final class GraphModel: ObservableObject {
     let store: Store
-    @Published var mode = ViewMode.graph { didSet { if mode != oldValue { reload(settle: true) } } }
+    let hands = HandControl()
+    @Published var mode = ViewMode.graph {
+        didSet {
+            guard mode != oldValue else { return }
+            hands.isGraphShown = mode == .graph
+            reload(settle: true)
+        }
+    }
     @Published var days: Double = 14 { didSet { if days != oldValue { reload(settle: true) } } }
     @Published var filter = Graph.Filter() { didSet { if filter != oldValue { apply(settle: false) } } }
     @Published var search = "" { didSet { applySearch() } }
@@ -28,7 +35,12 @@ final class GraphModel: ObservableObject {
     @Published private(set) var detail: NodeDetail?
     @Published var capturing = false
     @Published var accessibility = AXElement.trusted
-    weak var view: GraphView? { didSet { apply(settle: true) } }
+    weak var view: GraphView? {
+        didSet {
+            hands.view = view
+            apply(settle: true)
+        }
+    }
     weak var timelineView: TimelineView? { didSet { applyTimeline(refit: true) } }
 
     init(store: Store) {
