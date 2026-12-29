@@ -96,9 +96,27 @@ private func hand(_ x: CGFloat, _ y: CGFloat = 0.5, pinch: CGFloat = 0.1) -> Han
     #expect(sample(0.01) == nil)
 }
 
+@Test func handIsUsableWithoutItsWristOrKnuckles() throws {
+    let tip = CGPoint(x: 0.5, y: 0.5)
+    let knuckle = CGPoint(x: 0.5, y: 0.7)
+    let palmOnly = HandSample(
+        thumbTip: tip, indexTip: tip, wrist: nil, indexKnuckle: knuckle, middleKnuckle: nil, littleKnuckle: CGPoint(x: 0.6, y: 0.7))
+    let wristOnly = HandSample(
+        thumbTip: tip, indexTip: tip, wrist: CGPoint(x: 0.5, y: 0.9), indexKnuckle: knuckle, middleKnuckle: nil, littleKnuckle: nil)
+    #expect(palmOnly?.pinch == 0)
+    #expect(wristOnly?.pinch == 0)
+    #expect(HandSample(thumbTip: tip, indexTip: tip, wrist: nil, indexKnuckle: nil, middleKnuckle: nil, littleKnuckle: nil) == nil)
+}
+
 @Test func cameraCentreMapsToCanvasCentre() {
     let mapping = HandMapping(size: CGSize(width: 800, height: 600), aspect: 16.0 / 9)
     let center = mapping.point(CGPoint(x: 8.0 / 9, y: 0.5))
     #expect(abs(center.x - 400) < 0.001)
     #expect(abs(center.y - 300) < 0.001)
+}
+
+@Test func handsAtTheEdgeOfTheCameraStayVisible() {
+    let mapping = HandMapping(size: CGSize(width: 800, height: 600), aspect: 16.0 / 9)
+    #expect(mapping.visiblePoint(CGPoint(x: 0, y: 0.5)).x == HandMapping.margin)
+    #expect(mapping.visiblePoint(CGPoint(x: 16.0 / 9, y: 0.5)).x == 800 - HandMapping.margin)
 }

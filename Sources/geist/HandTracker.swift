@@ -12,6 +12,7 @@ final class HandTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
     private let queue = DispatchQueue(label: "geist.hands", qos: .userInteractive)
     private let onFrame: (Frame) -> Void
     private var isConfigured = false
+    private var framesSinceReport = 0
 
     init(onFrame: @escaping (Frame) -> Void) {
         self.onFrame = onFrame
@@ -60,33 +61,46 @@ final class HandTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
         guard let image = CMSampleBufferGetImageBuffer(buffer) else { return }
         let aspect = CGFloat(CVPixelBufferGetWidth(image)) / CGFloat(CVPixelBufferGetHeight(image))
         do {
-            let hands = try Self.hands(in: VNImageRequestHandler(cvPixelBuffer: image), aspect: aspect)
+            let seen = try Self.detect(in: VNImageRequestHandler(cvPixelBuffer: image))
+            let hands = seen.compactMap { Self.sample($0, aspect: aspect) }
+            report(seen, usable: hands)
             onFrame(Frame(hands: hands, aspect: aspect))
         } catch {
-            Log.debug("hand detection failed: \(error)", "hands")
+            Log.error("hand detection failed: \(error)", "hands")
         }
+    }
+
+    private func report(_ seen: [VNHumanHandPoseObservation], usable: [HandSample]) {
+        framesSinceReport += 1
+        guard framesSinceReport >= 30 else { return }
+        framesSinceReport = 0
+        let joints = seen.map { hand in
+            Self.joints.map { String(format: "%.2f", (try? hand.recognizedPoint($0))?.confidence ?? 0) }.joined(separator: " ")
+        }
+        let pinches = usable.map { String(format: "%.2f", $0.pinch) }
+        Log.info("seen \(seen.count), usable \(usable.count), pinch \(pinches), joint confidence \(joints)", "hands")
     }
 
     // MARK: vision
 
-    static func hands(in handler: VNImageRequestHandler, aspect: CGFloat) throws -> [HandSample] {
+    private static let joints: [VNHumanHandPoseObservation.JointName] = [.thumbTip, .indexTip, .wrist, .indexMCP, .middleMCP, .littleMCP]
+
+    static func detect(in handler: VNImageRequestHandler) throws -> [VNHumanHandPoseObservation] {
         let request = VNDetectHumanHandPoseRequest()
         request.maximumHandCount = 2
         try handler.perform([request])
-        return (request.results ?? []).compactMap { sample($0, aspect: aspect) }
+        return request.results ?? []
     }
 
-    private static func sample(_ hand: VNHumanHandPoseObservation, aspect: CGFloat) -> HandSample? {
-        guard let joints = try? hand.recognizedPoints(.all) else { return nil }
+    static func sample(_ hand: VNHumanHandPoseObservation, aspect: CGFloat) -> HandSample? {
+        guard let points = try? hand.recognizedPoints(.all) else { return nil }
         func mirrored(_ name: VNHumanHandPoseObservation.JointName) -> CGPoint? {
-            guard let joint = joints[name], joint.confidence > 0.3 else { return nil }
+            guard let joint = points[name], joint.confidence > 0.1 else { return nil }
             return CGPoint(x: (1 - joint.location.x) * aspect, y: 1 - joint.location.y)
         }
-        guard let thumb = mirrored(.thumbTip), let index = mirrored(.indexTip), let wrist = mirrored(.wrist),
-            let indexKnuckle = mirrored(.indexMCP), let middleKnuckle = mirrored(.middleMCP), let littleKnuckle = mirrored(.littleMCP)
-        else { return nil }
+        guard let thumb = mirrored(.thumbTip), let index = mirrored(.indexTip) else { return nil }
         return HandSample(
-            thumbTip: thumb, indexTip: index, wrist: wrist, indexKnuckle: indexKnuckle, middleKnuckle: middleKnuckle,
-            littleKnuckle: littleKnuckle)
+            thumbTip: thumb, indexTip: index, wrist: mirrored(.wrist), indexKnuckle: mirrored(.indexMCP),
+            middleKnuckle: mirrored(.middleMCP), littleKnuckle: mirrored(.littleMCP))
     }
 }

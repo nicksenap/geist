@@ -35,13 +35,13 @@ extension GraphView {
         refitIfResized()
         Theme.paneNS.setFill()
         context.fill(bounds)
+        defer { drawHands(context) }
         guard !nodes.isEmpty else { return }
         let highlight = makeHighlight()
         let points = layout.position.map(screen)
         drawEdges(context, points, highlight)
         let labels = drawNodes(context, points, highlight)
         drawLabels(context, labels, highlight)
-        drawHands(context)
     }
 
     private func makeHighlight() -> Highlight {

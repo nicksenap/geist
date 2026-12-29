@@ -10,11 +10,18 @@ public struct HandSample: Equatable {
     }
 
     public init?(
-        thumbTip: CGPoint, indexTip: CGPoint, wrist: CGPoint, indexKnuckle: CGPoint, middleKnuckle: CGPoint, littleKnuckle: CGPoint
+        thumbTip: CGPoint, indexTip: CGPoint, wrist: CGPoint?, indexKnuckle: CGPoint?, middleKnuckle: CGPoint?, littleKnuckle: CGPoint?
     ) {
-        let size = max(wrist.distance(to: middleKnuckle), indexKnuckle.distance(to: littleKnuckle) * 1.3)
+        let length = Self.distance(wrist, middleKnuckle ?? indexKnuckle)
+        let width = Self.distance(indexKnuckle, littleKnuckle) * 1.3
+        let size = max(length, width)
         guard size > 0.02 else { return nil }
         self.init(grip: thumbTip.midpoint(to: indexTip), pinch: thumbTip.distance(to: indexTip) / size)
+    }
+
+    private static func distance(_ a: CGPoint?, _ b: CGPoint?) -> CGFloat {
+        guard let a, let b else { return 0 }
+        return a.distance(to: b)
     }
 }
 
@@ -125,7 +132,8 @@ public struct HandGesture {
 }
 
 public struct HandMapping {
-    static let reach: CGFloat = 1.3
+    static let reach: CGFloat = 1.15
+    static let margin: CGFloat = 16
     let size: CGSize
     let aspect: CGFloat
 
@@ -134,10 +142,17 @@ public struct HandMapping {
         self.aspect = aspect
     }
 
-    public var scale: CGFloat { max(size.width / aspect, size.height) * Self.reach }
+    public var scale: CGFloat { size.width / aspect * Self.reach }
 
     public func point(_ camera: CGPoint) -> CGPoint {
         CGPoint(x: size.width / 2 + (camera.x - aspect / 2) * scale, y: size.height / 2 + (camera.y - 0.5) * scale)
+    }
+
+    public func visiblePoint(_ camera: CGPoint) -> CGPoint {
+        let exact = point(camera)
+        return CGPoint(
+            x: min(max(exact.x, Self.margin), max(size.width - Self.margin, Self.margin)),
+            y: min(max(exact.y, Self.margin), max(size.height - Self.margin, Self.margin)))
     }
 }
 
