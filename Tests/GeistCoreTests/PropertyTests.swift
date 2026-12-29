@@ -77,8 +77,8 @@ private let secrets = [
         "https://www.notion.so/acme/Plan-0123456789abcdef0123456789abcdef",
     ]
     let suffix = pick(["", "?x=1", "#comment-3", "?a=b#c"])
-    await propertyCheck(count: Fuzz.runs(500), input: pick(links), suffix, pick(["", "PR 12", "a - b", "[ENG-9] x"])) {
-        link, suffix, title in
+    let title = pick(["", "PR 12", "a - b", "[ENG-9] x"])
+    await propertyCheck(count: Fuzz.runs(500), input: pick(links), suffix, title) { link, suffix, title in
         let url = link.contains("?") ? link : link + suffix
         let entity = try #require(Extractor.primaryEntity(url: url, title: title))
         let canonical = try #require(entity.url)
@@ -104,8 +104,9 @@ private let secrets = [
 @Test func layoutStaysFiniteForAnyGraph() async {
     let node = Gen.int(in: -1...12)
     let points = pick([0.0, 1e-9, 5, -300, 1e6])
-    await propertyCheck(count: Fuzz.runs(300), input: zip(node, node).array(of: 0...30), zip(points, points).array(of: 0...12)) {
-        pairs, start in
+    let pairs = zip(node, node).array(of: 0...30)
+    let start = zip(points, points).array(of: 0...12)
+    await propertyCheck(count: Fuzz.runs(300), input: pairs, start) { pairs, start in
         let known = Dictionary(uniqueKeysWithValues: start.enumerated().map { ($0, ForceLayout.Point($1.0, $1.1)) })
         var layout = ForceLayout(count: 12, links: pairs.map { .init(a: $0.0, b: $0.1, length: 40) }, start: known)
         layout.pin(3, at: .init(7, 7))
