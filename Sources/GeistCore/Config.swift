@@ -1,39 +1,30 @@
 import Foundation
 
 public struct Config: Codable, Sendable {
-    /// Snapshot the text of windows of these bundle ids only. Empty = every app that is not denied.
     public var snapshotAllowlist: [String] = []
-    /// Never capture anything (not even focus events' titles) from these apps.
     public var denylist: [String] = [
         "com.1password.1password", "com.agilebits.onepassword7",
         "com.apple.keychainaccess", "com.apple.Passwords", "io.nicksenap.geist",
     ]
-    /// Window-title substrings that suppress capture (case-insensitive).
     public var denyTitlePatterns: [String] = ["password", "bank", "1password", "incognito", "private browsing"]
-    /// URL hosts (suffix match) never captured.
-    public var denyHosts: [String] = ["accounts.google.com", "login.microsoftonline.com", "1password.com", "bitwarden.com", "paypal.com", "stripe.com/dashboard"]
-    /// Mask secrets (API keys, tokens, card numbers…) before storing.
+    public var denyHosts: [String] = [
+        "accounts.google.com", "login.microsoftonline.com", "1password.com", "bitwarden.com", "paypal.com", "stripe.com/dashboard",
+    ]
     public var maskSecrets: Bool = true
-    /// Recording paused until this time (nil = not paused; .distantFuture = indefinitely).
-    public var pausedUntil: Date? = nil
+    public var pausedUntil: Date?
     public var snapshotIntervalSeconds: Double = 5
     public var snapshotEnabled: Bool = true
     public var focusLogEnabled: Bool = true
     public var maxVisibleTextBytes: Int = 40_000
     public var maxNodes: Int = 3000
-    /// Retention in days per table (0 = forever).
     public var retainFocusDays: Int = 0
     public var retainSnapshotDays: Int = 0
-    /// Directory of pi agent sessions to ingest; "" = off.
     public var piSessionsDir: String = "~/.pi/agent/sessions"
-    /// Read the history of Chromium browsers (every page opened, not only what was in front).
     public var browserHistory: Bool = true
-    /// Look up PR and issue titles and states with the `gh` CLI.
     public var githubLookup: Bool = true
 
     public init() {}
 
-    /// Tolerant decoding: missing keys keep their defaults, so new fields don't reset an existing config.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = Config()
@@ -55,13 +46,13 @@ public struct Config: Codable, Sendable {
         githubLookup = try c.decodeIfPresent(Bool.self, forKey: .githubLookup) ?? d.githubLookup
     }
 
-    /// `GEIST_HOME` overrides the data directory (tests, a second profile).
     public static var dir: URL {
         let d: URL
         if let home = ProcessInfo.processInfo.environment["GEIST_HOME"], !home.isEmpty {
             d = URL(fileURLWithPath: (home as NSString).expandingTildeInPath, isDirectory: true)
         } else {
-            d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Geist", isDirectory: true)
+            d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(
+                "Geist", isDirectory: true)
         }
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
@@ -70,13 +61,20 @@ public struct Config: Codable, Sendable {
     public static var configPath: URL { dir.appendingPathComponent("config.json") }
 
     public static func load() -> Config {
-        guard let data = try? Data(contentsOf: configPath) else { let c = Config(); try? c.save(); return c }
-        do { return try JSONDecoder().decode(Config.self, from: data) }
-        catch { Log.error("config.json unreadable (\(error)); using defaults without overwriting", "config"); return Config() }
+        guard let data = try? Data(contentsOf: configPath) else {
+            let c = Config()
+            try? c.save()
+            return c
+        }
+        do { return try JSONDecoder().decode(Config.self, from: data) } catch {
+            Log.error("config.json unreadable (\(error)); using defaults without overwriting", "config")
+            return Config()
+        }
     }
 
     public func save() throws {
-        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         try enc.encode(self).write(to: Config.configPath)
     }
 
@@ -91,5 +89,8 @@ public struct Config: Codable, Sendable {
         return false
     }
 
-    public var isPaused: Bool { if let p = pausedUntil { return p > Date() }; return false }
+    public var isPaused: Bool {
+        if let p = pausedUntil { return p > Date() }
+        return false
+    }
 }

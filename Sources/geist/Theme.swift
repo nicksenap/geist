@@ -1,9 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Colour and metric tokens. Each colour follows the window's light or dark appearance, and every surface is built
-/// from the same few: a canvas behind everything, a pane on top of it, hairline strokes, and the text colour at low
-/// alpha for hover and selection.
 enum Theme {
     private static func dyn(_ light: NSColor, _ dark: NSColor) -> NSColor {
         NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
@@ -26,14 +23,12 @@ enum Theme {
 
     static let sidebarWidth: CGFloat = 232
     static let radius: CGFloat = 10
-    /// Height of the strip that holds the window's traffic lights.
     static let titlebar: CGFloat = 40
 }
 
-/// A list row in the sidebar: icon or swatch, title, trailing detail; rounded highlight on hover and when selected.
 struct SidebarRow<Leading: View>: View {
     let title: String
-    var detail: String? = nil
+    var detail: String?
     var selected = false
     var dimmed = false
     @ViewBuilder var leading: () -> Leading
@@ -64,7 +59,6 @@ struct SectionHeader: View {
     }
 }
 
-/// A borderless icon button with a hover highlight, for toolbars.
 struct IconButton: View {
     let symbol: String
     let help: String
@@ -74,19 +68,22 @@ struct IconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(tint)
-                .frame(width: 26, height: 24).background(hovering ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
+                .frame(width: 26, height: 24).background(hovering ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { hovering = $0 }.help(help)
     }
 }
 
-/// A quiet filled button for the detail panel.
 struct PillButtonStyle: ButtonStyle {
     var active = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 12, weight: .medium)).foregroundStyle(active ? Color.black : Theme.text)
             .padding(.horizontal, 10).frame(height: 24)
-            .background(active ? Color(nsColor: Style.later) : (configuration.isPressed ? Theme.selected : Theme.raised), in: RoundedRectangle(cornerRadius: 6))
+            .background(
+                active ? Color(nsColor: Style.later) : (configuration.isPressed ? Theme.selected : Theme.raised),
+                in: RoundedRectangle(cornerRadius: 6)
+            )
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.stroke))
     }
 }

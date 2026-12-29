@@ -2,7 +2,6 @@ import AppKit
 import GeistCore
 import SwiftUI
 
-/// The app: one window with the graph, a menu bar item, and the recorder running behind both.
 @MainActor
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     let store: Store
@@ -15,7 +14,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     var initialSelection: String?
 
     init(store: Store, config: Config) {
-        self.store = store; self.config = config
+        self.store = store
+        self.config = config
         recorder = Recorder(store: store, config: config)
         model = GraphModel(store: store)
     }
@@ -25,12 +25,12 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         NSApp.mainMenu = Self.mainMenu()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "point.3.connected.trianglepath.dotted", accessibilityDescription: "Geist")
-        item.menu = NSMenu(); item.menu?.delegate = self
+        item.menu = NSMenu()
+        item.menu?.delegate = self
         statusItem = item
         recorder.onRefine = { [weak self] in DispatchQueue.main.async { self?.model.reload() } }
         if !AXElement.trusted { _ = AXElement.requestTrust() }
         tick()
-        // every 5 s: start capture once Accessibility is granted; every 2 min: refine when the recorder is not doing it
         var n = 0
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             n += 1
@@ -50,7 +50,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     private func refine() {
-        let store = store, config = config
+        let store = store
+        let config = config
         DispatchQueue.global(qos: .utility).async { [weak self] in
             do { _ = try Refiner.run(store: store, config: config) } catch { Log.error("refine failed: \(error)", "app") }
             DispatchQueue.main.async { self?.model.reload() }
@@ -59,15 +60,21 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
 
     @objc func showWindow() {
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 860),
-                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-            w.title = "Geist"; w.isReleasedWhenClosed = false; w.delegate = self
-            w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden
+            let w = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 1320, height: 860),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            w.title = "Geist"
+            w.isReleasedWhenClosed = false
+            w.delegate = self
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
             w.backgroundColor = Theme.canvasNS
-            let actions = AppActions(refresh: { [weak self] in self?.refine() }, togglePause: { [weak self] in self?.togglePause() },
-                                     grantAccessibility: { [weak self] in self?.grantAccessibility() })
+            let actions = AppActions(
+                refresh: { [weak self] in self?.refine() }, togglePause: { [weak self] in self?.togglePause() },
+                grantAccessibility: { [weak self] in self?.grantAccessibility() })
             w.contentView = NSHostingView(rootView: RootView(model: model, actions: actions))
-            w.setFrameAutosaveName("GeistGraph"); if w.frame.origin == .zero { w.center() }
+            w.setFrameAutosaveName("GeistGraph")
+            if w.frame.origin == .zero { w.center() }
             window = w
         }
         window?.makeKeyAndOrderFront(nil)
@@ -75,18 +82,28 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showWindow(); return true }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWindow()
+        return true
+    }
 
     // MARK: menus
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        func add(_ title: String, _ action: Selector?) { let i = menu.addItem(withTitle: title, action: action, keyEquivalent: ""); i.target = self }
+        func add(_ title: String, _ action: Selector?) {
+            let i = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            i.target = self
+        }
         add("Open Geist", #selector(showWindow))
         menu.addItem(.separator())
-        if !AXElement.trusted { add("Grant Accessibility to capture the screen…", #selector(grantAccessibility)) }
-        else if recorder.config.isPaused { add("Resume capture", #selector(togglePause)) }
-        else { add("Pause capture", #selector(togglePause)) }
+        if !AXElement.trusted {
+            add("Grant Accessibility to capture the screen…", #selector(grantAccessibility))
+        } else if recorder.config.isPaused {
+            add("Resume capture", #selector(togglePause))
+        } else {
+            add("Pause capture", #selector(togglePause))
+        }
         add("Refresh now", #selector(refreshNow))
         menu.addItem(.separator())
         add("Quit Geist", #selector(quit))
@@ -98,7 +115,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     }
     @objc func togglePause() {
         config.pausedUntil = config.isPaused ? nil : .distantFuture
-        try? config.save(); recorder.config = config; tick()
+        try? config.save()
+        recorder.config = config
+        tick()
     }
     @objc func refreshNow() { refine() }
     @objc func quit() { NSApp.terminate(nil) }
@@ -118,7 +137,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         let win = NSMenu(title: "Window")
         win.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         win.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        for m in [app, edit, win] { let i = NSMenuItem(); i.submenu = m; main.addItem(i) }
+        for m in [app, edit, win] {
+            let i = NSMenuItem()
+            i.submenu = m
+            main.addItem(i)
+        }
         return main
     }
 }

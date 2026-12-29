@@ -22,7 +22,8 @@ struct DetailPanel: View {
                     .onSubmit { model.mark(node.id, .later, note: note.isEmpty ? nil : note) }
             }
             Theme.stroke.frame(height: 1)
-            Text(node.kind == "session" ? "Wrote about" : "Seen in").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.secondary)
+            Text(node.kind == "session" ? "Wrote about" : "Seen in").font(.system(size: 11, weight: .medium)).foregroundStyle(
+                Theme.secondary)
             SightingList(model: model, detail: detail)
         }
         .padding(12)
@@ -112,7 +113,8 @@ struct SightingRow: View {
                     Text(source).opacity(0.7)
                 }
                 .font(.system(size: 11)).foregroundStyle(Theme.secondary)
-                Text(sighting.title.isEmpty ? "(untitled)" : sighting.title).font(.system(size: 12)).foregroundStyle(Theme.text).lineLimit(2)
+                Text(sighting.title.isEmpty ? "(untitled)" : sighting.title).font(.system(size: 12)).foregroundStyle(Theme.text).lineLimit(
+                    2)
                 if let context = sighting.context, !context.isEmpty, context != sighting.title {
                     Text(context).font(.system(size: 11)).foregroundStyle(Theme.secondary).lineLimit(3)
                 }

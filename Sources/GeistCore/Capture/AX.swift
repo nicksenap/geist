@@ -1,7 +1,6 @@
-import ApplicationServices
 import AppKit
+import ApplicationServices
 
-/// Thin wrapper over AXUIElement.
 public struct AXElement {
     public let ref: AXUIElement
     public init(_ ref: AXUIElement) { self.ref = ref }
@@ -10,7 +9,6 @@ public struct AXElement {
     public static func app(pid: pid_t) -> AXElement { AXElement(AXUIElementCreateApplication(pid)) }
 
     public static var trusted: Bool { AXIsProcessTrusted() }
-    /// Prompts the user (system dialog) if not trusted.
     public static func requestTrust() -> Bool {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         return AXIsProcessTrustedWithOptions(opts)
@@ -21,7 +19,6 @@ public struct AXElement {
         AXUIElementSetAttributeValue(ref, name as CFString, value) == .success
     }
 
-    /// Chromium/Electron only build the web content AX tree once an assistive client asks for it.
     public func enableChromiumAccessibility() {
         set("AXManualAccessibility", kCFBooleanTrue)
         set("AXEnhancedUserInterface", kCFBooleanTrue)
@@ -36,7 +33,7 @@ public struct AXElement {
         var v: CFTypeRef?
         guard AXUIElementCopyAttributeValue(ref, name as CFString, &v) == .success, let v else { return nil }
         guard CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
-        return AXElement(v as! AXUIElement)
+        return AXElement(unsafeDowncast(v, to: AXUIElement.self))
     }
     public func elements(_ name: String) -> [AXElement] {
         var v: CFTypeRef?
@@ -74,20 +71,20 @@ public struct AXElement {
         return AXUIElementGetPid(ref, &p) == .success ? p : nil
     }
 
-    /// Walk up parents until a window is found.
     public func window() -> AXElement? {
         var cur: AXElement? = self
         var hops = 0
         while let c = cur, hops < 30 {
             if c.role == (kAXWindowRole as String) { return c }
-            cur = c.element(kAXParentAttribute); hops += 1
+            cur = c.element(kAXParentAttribute)
+            hops += 1
         }
         return nil
     }
 
-    /// Depth-first search for the first descendant matching `pred`, bounded by node budget.
     public func find(maxNodes: Int = 2000, _ pred: (AXElement) -> Bool) -> AXElement? {
-        var stack = [self]; var seen = 0
+        var stack = [self]
+        var seen = 0
         while let e = stack.popLast(), seen < maxNodes {
             seen += 1
             if pred(e) { return e }
@@ -96,28 +93,29 @@ public struct AXElement {
         return nil
     }
 
-    /// Breadth-first search (shallow targets like AXWebArea are found before deep tab strips exhaust the budget).
     public func findBFS(maxNodes: Int = 4000, _ pred: (AXElement) -> Bool) -> AXElement? {
-        var queue = [self]; var i = 0
+        var queue = [self]
+        var i = 0
         while i < queue.count, i < maxNodes {
-            let e = queue[i]; i += 1
+            let e = queue[i]
+            i += 1
             if pred(e) { return e }
             queue.append(contentsOf: e.children)
         }
         return nil
     }
 
-    /// Nearest ancestor (or self) with the given role.
     public func ancestor(role want: String) -> AXElement? {
-        var cur: AXElement? = self; var hops = 0
+        var cur: AXElement? = self
+        var hops = 0
         while let c = cur, hops < 40 {
             if c.role == want { return c }
-            cur = c.element(kAXParentAttribute); hops += 1
+            cur = c.element(kAXParentAttribute)
+            hops += 1
         }
         return nil
     }
 
-    /// Browser URL: look for the web area's document/URL below the window.
     public func webURL(maxNodes: Int = 1500) -> String? {
         if let web = findBFS(maxNodes: maxNodes, { $0.role == "AXWebArea" }) {
             if let u = web.urlString { return u }
@@ -125,13 +123,15 @@ public struct AXElement {
         return nil
     }
 
-    /// Collect visible text under this element: titles, values, descriptions of leaf-ish nodes.
-    /// Secure text fields are skipped. Bounded by nodes and bytes.
     public func visibleText(maxNodes: Int = 1500, maxBytes: Int = 16_000) -> String {
-        var out: [String] = []; var bytes = 0; var seen = 0
+        var out: [String] = []
+        var bytes = 0
+        var seen = 0
         var stack = [self]
-        let textRoles: Set<String> = ["AXStaticText", "AXTextField", "AXTextArea", "AXHeading", "AXLink", "AXButton",
-                                      "AXMenuItem", "AXCell", "AXRow", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXComboBox"]
+        let textRoles: Set<String> = [
+            "AXStaticText", "AXTextField", "AXTextArea", "AXHeading", "AXLink", "AXButton",
+            "AXMenuItem", "AXCell", "AXRow", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXComboBox",
+        ]
         while let e = stack.popLast(), seen < maxNodes, bytes < maxBytes {
             seen += 1
             if e.isSecure { continue }
@@ -143,9 +143,11 @@ public struct AXElement {
                     if piece.isEmpty { piece = e.title ?? e.description ?? "" }
                 }
                 let p = piece.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !p.isEmpty, out.last != p { out.append(p); bytes += p.utf8.count }
+                if !p.isEmpty, out.last != p {
+                    out.append(p)
+                    bytes += p.utf8.count
+                }
             }
-            // AXTextArea values already contain their content; don't descend.
             if role == "AXTextArea" || role == "AXTextField" { continue }
             stack.append(contentsOf: e.children.reversed())
         }

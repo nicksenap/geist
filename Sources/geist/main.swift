@@ -13,22 +13,25 @@ struct Geist: ParsableCommand {
 }
 
 struct AppCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "app", abstract: "Open the graph window and capture in the background (the default).")
+    static let configuration = CommandConfiguration(
+        commandName: "app", abstract: "Open the graph window and capture in the background (the default).")
     @Option(help: "Open with this node selected, e.g. github:acme/widget#12.") var select: String?
     @Flag(help: "Open on the timeline.") var timeline = false
     func run() throws {
-        let store = try Store(), config = Config.load()
+        let store = try Store()
+        let config = Config.load()
         MainActor.assumeIsolated { runApp(store: store, config: config, select: select, timeline: timeline) }
     }
 }
 
 struct Ingest: ParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "One pass without the app: episodes and entities from what was captured, agent sessions, GitHub titles.")
+    static let configuration = CommandConfiguration(
+        abstract: "One pass without the app: episodes and entities from what was captured, agent sessions, GitHub titles.")
     func run() throws {
-        let store = try Store(), config = Config.load()
+        let store = try Store()
+        let config = Config.load()
         let r = try Refiner.run(store: store, config: config, enrichLimit: 60)
         var looked = r.enriched
-        // the first pass catches up on everything; stop when a round makes no progress (gh missing or logged out)
         var pending = config.githubLookup ? try store.pendingLookups() : 0
         while pending > 0 {
             looked += try Enricher.github(store: store, limit: 60, staleAfter: .infinity)
@@ -43,7 +46,9 @@ struct Ingest: ParsableCommand {
 struct Status: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "What is stored, and where.")
     func run() throws {
-        let store = try Store(), s = try store.stats(), m = try store.memoryStats()
+        let store = try Store()
+        let s = try store.stats()
+        let m = try store.memoryStats()
         out("data       \(Config.dir.path)  (\(s.dbBytes / 1024) KB)")
         out("screen     \(s.focus) focus events, \(s.snapshots) snapshots, \(m.episodes) episodes")
         out("sessions   \(try store.sessions().count)")
@@ -55,8 +60,13 @@ struct Status: ParsableCommand {
 struct Permissions: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Check or request the Accessibility permission that screen capture needs.")
     func run() throws {
-        if AXElement.trusted { out("Accessibility: granted") }
-        else { _ = AXElement.requestTrust(); out("Accessibility: NOT granted. Approve Geist (or the terminal that runs it) in System Settings → Privacy & Security → Accessibility, then run this again.") }
+        if AXElement.trusted {
+            out("Accessibility: granted")
+        } else {
+            _ = AXElement.requestTrust()
+            out("Accessibility: NOT granted. Approve Geist (or the terminal that runs it) in")
+            out("System Settings → Privacy & Security → Accessibility, then run this again.")
+        }
     }
 }
 
@@ -72,14 +82,20 @@ struct Render: ParsableCommand {
     func run() throws {
         let store = try Store()
         if timeline { return try renderTimeline(store) }
-        var f = Graph.Filter(); f.hideFinished = hideFinished; f.hideIsolated = !unlinked
+        var f = Graph.Filter()
+        f.hideFinished = hideFinished
+        f.hideIsolated = !unlinked
         let g = try store.graph(since: Date().addingTimeInterval(-days * 86400)).filtered(f)
         let data: Data? = MainActor.assumeIsolated {
             _ = NSApplication.shared
             let v = GraphView(frame: NSRect(x: 0, y: 0, width: 1600, height: 1000))
             v.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            v.setGraph(g, settle: true); v.settle()
-            if let select { v.selected = select; v.center(on: select) }
+            v.setGraph(g, settle: true)
+            v.settle()
+            if let select {
+                v.selected = select
+                v.center(on: select)
+            }
             return v.png()
         }
         guard let data else { throw ValidationError("could not render") }

@@ -1,4 +1,4 @@
-.PHONY: build release test install app run stop restart log clean help signing
+.PHONY: build release test install app run stop restart log clean help signing lint format check
 
 BIN      := geist
 PREFIX   ?= $(HOME)/.local/bin
@@ -18,6 +18,16 @@ release:          ## Optimized build
 
 test:             ## Run unit tests
 	swift test
+
+lint:             ## Formatting and SwiftLint (complexity, length, no comments); warnings fail
+	swift format lint --strict -r Sources Tests Package.swift
+	swiftlint lint --strict --quiet
+
+format:           ## Reformat in place and apply SwiftLint's automatic fixes
+	swift format format -i -r Sources Tests Package.swift
+	swiftlint --fix --quiet
+
+check: lint test  ## Everything CI would run
 
 install: release  ## Install the CLI to $(PREFIX) (rm first: overwriting in place gets the binary SIGKILLed)
 	@mkdir -p $(PREFIX)

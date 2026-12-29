@@ -119,6 +119,6 @@ final class GraphModel: ObservableObject {
     }
 
     func fit() {
-        if mode == .graph { view?.fitAll() } else { timelineView?.fit() }
+        if mode == .graph { view?.fitAll() } else { timelineView?.fitAll() }
     }
 }

@@ -2,23 +2,26 @@
 
 Everything you and your agents touched, as one graph.
 
-A macOS app that watches two things and joins them:
+A macOS app that collects three things and joins them:
 
-- **Your screen**, through the Accessibility API: which window is in front, its URL, and the visible text of allowlisted apps. This is the capture layer of [grab](https://github.com/nicksenap/grab), lifted as is: masking, denylists, one SQLite file, nothing leaves the machine.
+- **Your screen**, through the Accessibility API: which window is in front, its URL, and the visible text of every app that is not on the deny list. This is the capture layer of [grab](https://github.com/nicksenap/grab): masking, deny lists, one SQLite file, nothing leaves the machine.
+- **Your browser history** (Chrome, Brave, Edge, Arc): every page opened, including the weeks before geist was installed.
 - **Your pi agent sessions** (`~/.pi/agent/sessions`): what you asked and what the agent wrote about.
 
-Both are reduced to the same entities (pull requests, issues, repos, Slack threads and channels, docs, email conversations), so a PR an agent worked on and the Slack thread you read about it end up connected.
+All three are reduced to the same entities (pull requests, issues, repos, Slack threads and channels, docs, email conversations, people), so a PR an agent worked on and the Slack thread you read about it end up as the same nodes.
 
 ## Install
 
-macOS 14+, Xcode (SwiftUI macros are not in the Command Line Tools).
+macOS 14+, Xcode (SwiftUI macros are not in the Command Line Tools), and `brew install swiftlint` for `make lint`.
 
 ```sh
 make app      # ~/Applications/Geist.app
 make run      # open it
 ```
 
-Grant Accessibility once: menu bar icon → *Grant Accessibility to capture the screen…*. Until then the graph holds agent sessions only. macOS ties the grant to the signed bundle, so it may ask again after a rebuild.
+Two prompts on first run: **Accessibility** (to read the screen; the sidebar shows "Needs Accessibility" until granted) and **data from other apps** (to read browser history).
+
+macOS ties both grants to the app's signature. `make signing` creates a self-signed certificate in its own keychain once; `make app` then signs with it and the grants survive rebuilds. Without it the app is ad-hoc signed and macOS asks again after every build.
 
 `make install` puts the `geist` CLI in `~/.local/bin`:
 
@@ -28,6 +31,7 @@ geist app --select github:acme/widget#12
 geist ingest           # one refine pass without the app
 geist status
 geist render --days 7 --hide-finished --out week.png
+geist render --timeline --days 3 --out days.png
 ```
 
 ## The graph
@@ -46,19 +50,34 @@ geist render --days 7 --hide-finished --out week.png
 | solid, entity ↔ entity | both were on screen in the same snapshot or the same stretch of activity |
 | dashed | containment: PR → repo, thread → channel |
 
-Click a node for where it was seen; double-click to open it. **Revisit later** keeps a node in the graph whatever the time range, with a note. **Hide** removes one; bring it back from *Hidden* in the top bar. Drag to pan, scroll or pinch to zoom (⌘-scroll with a trackpad), drag a node to move it.
+Browser-history visits add nodes and weight but no edge of their own: pages opened minutes apart are too loosely related to draw as connected.
+
+Click a node for where it was seen; double-click to open it. **Revisit later** keeps a node whatever the time range, with a note, and lists it in the sidebar. **Hide** removes one; bring it back from *Hidden* in the sidebar. Drag to pan, scroll or pinch to zoom (⌘-scroll with a trackpad), drag a node to move it.
+
+## The timeline
+
+Agent sessions as bars, screen episodes as a strip, then one row per entity with a dot for each sighting, most recently seen first. Scroll sideways through time, pinch or ⌘-scroll to zoom. The sidebar's kinds, filters and search apply to both views.
 
 ## Data
 
 `~/Library/Application Support/Geist/`: `geist.db` (SQLite), `config.json`, `geist.log`. `GEIST_HOME` points it elsewhere.
 
-`config.json` holds the snapshot allowlist (bundle ids), the deny lists (apps, window-title words, URL hosts), retention, `piSessionsDir` and `githubLookup`. GitHub lookups try every account `gh` is logged in to.
+`config.json` holds the deny lists (apps, window-title words, URL hosts), an optional snapshot allowlist (empty = every app), retention (0 = keep forever), `piSessionsDir`, `browserHistory` and `githubLookup`. GitHub lookups try every account `gh` is logged in to.
+
+## Development
+
+```sh
+make check    # swift-format, SwiftLint, tests
+make format   # reformat and apply automatic fixes
+```
+
+`.swiftlint.yml` caps cyclomatic complexity at 10 (error at 15), function bodies at 50 lines, files at 450, lines at 140, and flags comments other than `// MARK:`. `.swift-format` owns layout.
 
 ## Layout
 
 ```
 Sources/GeistCore/Capture   AX, focus events, snapshots, masking, the recorder   (from grab)
 Sources/GeistCore/Memory    entity extraction, episodes, mentions                (from grab)
-Sources/GeistCore           Sessions (pi), Enrich (GitHub), Graph, Layout, Store
-Sources/geist               the app: GraphView (AppKit canvas), SwiftUI panels, CLI
+Sources/GeistCore           Sessions (pi), BrowserHistory, Enrich (GitHub), GraphBuilder, Timeline, Layout, Store
+Sources/geist               the app: GraphView and TimelineView (AppKit canvases), SwiftUI sidebar and panels, CLI
 ```

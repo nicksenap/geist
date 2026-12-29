@@ -17,7 +17,6 @@ opt_in_rules:
   - implicit_return
   - last_where
   - modifier_order
-  - multiline_parameters
   - operator_usage_whitespace
   - overridden_super_call
   - redundant_nil_coalescing
@@ -26,10 +25,6 @@ opt_in_rules:
   - unneeded_parentheses_in_closure_argument
   - vertical_parameter_alignment_on_call
   - yoda_condition
-
-analyzer_rules:
-  - unused_declaration
-  - unused_import
 
 line_length:
   warning: 140
@@ -58,6 +53,12 @@ nesting:
 large_tuple:
   warning: 3
   error: 4
+trailing_comma:
+  mandatory_comma: true
+opening_brace:
+  ignore_multiline_statement_conditions: true
+  ignore_multiline_function_signatures: true
+  ignore_multiline_type_headers: true
 identifier_name:
   min_length: 1
   max_length: 50

@@ -1,22 +1,18 @@
 import AppKit
 import Foundation
 
-/// Runs capture on the main run loop: a 1s tick records focus changes,
-/// and every `snapshotIntervalSeconds` the frontmost allowlisted window is snapshotted.
 public final class Recorder {
     public let store: Store
     public let bus: EventBus
     public var config: Config
-    /// Idle after this many seconds without input.
     public var idleAfter: TimeInterval = 300
     private var idleSince: Date?
     public private(set) var isRunning = false
     public var onEvent: ((String) -> Void)?
-    /// Called (off the main thread) after each refine pass that changed something.
     public var onRefine: (() -> Void)?
 
     private var tick: Timer?
-    private var lastFocus: (String, String)?  // (bundle, title)
+    private var lastFocus: FocusKey?
     private var lastSnapshotAt: Date = .distantPast
     private var lastPruneAt: Date = .distantPast
     private var lastRefineAt: Date = .distantPast
@@ -24,27 +20,40 @@ public final class Recorder {
     private let work = DispatchQueue(label: "geist.recorder", qos: .utility)
     private var busy = false
 
-    public init(store: Store, config: Config, bus: EventBus? = nil) { self.store = store; self.config = config; self.bus = bus ?? EventBus(store: store) }
+    public init(store: Store, config: Config, bus: EventBus? = nil) {
+        self.store = store
+        self.config = config
+        self.bus = bus ?? EventBus(store: store)
+    }
 
     public func start() {
         guard !isRunning else { return }
         isRunning = true
-        Log.info("recorder start focus=\(config.focusLogEnabled) snapshots=\(config.snapshotEnabled) every \(config.snapshotIntervalSeconds)s allow=\(config.snapshotAllowlist)", "recorder")
+        let scope = config.snapshotAllowlist.isEmpty ? "all apps" : "\(config.snapshotAllowlist)"
+        Log.info("recorder start focus=\(config.focusLogEnabled) snapshots=\(config.snapshotEnabled) of \(scope)", "recorder")
         tick = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in self?.step() }
         tick?.tolerance = 0.3
     }
 
-    public func stop() { tick?.invalidate(); tick = nil; isRunning = false; Log.info("recorder stop", "recorder") }
+    public func stop() {
+        tick?.invalidate()
+        tick = nil
+        isRunning = false
+        Log.info("recorder stop", "recorder")
+    }
 
-    /// Refine (episodes, entities, agent sessions) every 2 min, off the capture queue.
     private func maybeRefine(_ cfg: Config) {
         guard !refining, Date().timeIntervalSince(lastRefineAt) > 120 else { return }
-        refining = true; lastRefineAt = Date()
+        refining = true
+        lastRefineAt = Date()
         DispatchQueue.global(qos: .utility).async { [store, bus] in
             defer { self.refining = false }
             do {
                 let r = try Refiner.run(store: store, config: cfg, bus: bus)
-                if r.episodes + r.mentions + r.sessions + r.enriched > 0 { self.onRefine?(); Log.info("refine episodes=\(r.episodes) mentions=\(r.mentions) sessions=\(r.sessions) github=\(r.enriched)", "recorder") }
+                if r.changed {
+                    self.onRefine?()
+                    Log.info("refine episodes=\(r.episodes) mentions=\(r.mentions) sessions=\(r.sessions) github=\(r.enriched)", "recorder")
+                }
             } catch { Log.error("refine failed: \(error)", "recorder") }
         }
     }
@@ -53,10 +62,13 @@ public final class Recorder {
         let idle = Idle.seconds
         if idle >= idleAfter, idleSince == nil {
             idleSince = Date().addingTimeInterval(-idle)
-            bus.emit(Event(.idle, ["seconds": "\(Int(idle))"])); Log.info("idle", "recorder")
+            bus.emit(Event(.idle, ["seconds": "\(Int(idle))"]))
+            Log.info("idle", "recorder")
         } else if idle < 2, let since = idleSince {
-            let total = Int(Date().timeIntervalSince(since)); idleSince = nil
-            bus.emit(Event(.active, ["idleSeconds": "\(total)"])); Log.info("active after \(total)s idle", "recorder")
+            let total = Int(Date().timeIntervalSince(since))
+            idleSince = nil
+            bus.emit(Event(.active, ["idleSeconds": "\(total)"]))
+            Log.info("active after \(total)s idle", "recorder")
         }
     }
 
@@ -66,46 +78,75 @@ public final class Recorder {
         if cfg.isPaused { return }
         busy = true
         let wantSnapshot = cfg.snapshotEnabled && Date().timeIntervalSince(lastSnapshotAt) >= cfg.snapshotIntervalSeconds
-        let prevFocus = lastFocus
+        let previous = lastFocus
         work.async { [weak self] in
             guard let self else { return }
-            var newFocus = prevFocus
-            if cfg.focusLogEnabled, let f = Capture.focusEvent(config: cfg) {
-                let key = (f.bundleID, f.windowTitle)
-                if prevFocus == nil || prevFocus! != key {
-                    newFocus = key
-                    do {
-                        let id = try self.store.insert(f)
-                        Log.info("focus #\(id) \(f.bundleID) '\(f.windowTitle.prefix(80))' \(f.url ?? "")", "recorder")
-                        self.bus.emit(Event(.focus, ["ref": "\(id)", "app": f.app, "bundle": f.bundleID, "title": f.windowTitle, "url": f.url ?? ""]))
-                        self.onEvent?("focus #\(id) \(f.app): \(f.windowTitle)")
-                    } catch { Log.error("focus insert failed: \(error)", "recorder") }
-                }
-            }
-            var snapped = false
-            if wantSnapshot {
-                snapped = true
-                if let s = Capture.snapshot(config: cfg) {
-                    do {
-                        if let id = try self.store.insertIfChanged(s) {
-                            Log.info("snapshot #\(id) \(s.bundleID) '\(s.windowTitle.prefix(60))' \(s.text.count)ch", "recorder")
-                            self.bus.emit(Event(.snapshot, ["ref": "\(id)", "app": s.app, "bundle": s.bundleID, "title": s.windowTitle, "url": s.url ?? "", "chars": "\(s.text.count)"]))
-                            self.onEvent?("snapshot #\(id) \(s.app) \(s.text.count)ch")
-                        } else { Log.debug("snapshot unchanged \(s.bundleID)", "recorder") }
-                    } catch { Log.error("snapshot insert failed: \(error)", "recorder") }
-                }
-            }
+            let focus = self.recordFocus(cfg, previous: previous)
+            if wantSnapshot { self.recordSnapshot(cfg) }
             self.checkIdle()
             self.maybeRefine(cfg)
-            if Date().timeIntervalSince(self.lastPruneAt) > 3600 {
-                do { try self.store.prune(cfg); Log.info("prune ok", "recorder") } catch { Log.error("prune failed: \(error)", "recorder") }
-                self.lastPruneAt = Date()
-            }
+            self.maybePrune(cfg)
             DispatchQueue.main.async {
-                self.lastFocus = newFocus
-                if snapped { self.lastSnapshotAt = Date() }
+                self.lastFocus = focus
+                if wantSnapshot { self.lastSnapshotAt = Date() }
                 self.busy = false
             }
         }
     }
+
+    private func recordFocus(_ cfg: Config, previous: FocusKey?) -> FocusKey? {
+        guard cfg.focusLogEnabled, let event = Capture.focusEvent(config: cfg) else { return previous }
+        let key = FocusKey(bundle: event.bundleID, title: event.windowTitle)
+        guard key != previous else { return previous }
+        do {
+            let id = try store.insert(event)
+            Log.info("focus #\(id) \(event.bundleID) '\(event.windowTitle.prefix(80))' \(event.url ?? "")", "recorder")
+            bus.emit(
+                Event(
+                    .focus,
+                    ["ref": "\(id)", "app": event.app, "bundle": event.bundleID, "title": event.windowTitle, "url": event.url ?? ""]))
+            onEvent?("focus #\(id) \(event.app): \(event.windowTitle)")
+        } catch {
+            Log.error("focus insert failed: \(error)", "recorder")
+        }
+        return key
+    }
+
+    private func recordSnapshot(_ cfg: Config) {
+        guard let snapshot = Capture.snapshot(config: cfg) else { return }
+        do {
+            guard let id = try store.insertIfChanged(snapshot) else {
+                Log.debug("snapshot unchanged \(snapshot.bundleID)", "recorder")
+                return
+            }
+            let chars = "\(snapshot.text.count)"
+            Log.info("snapshot #\(id) \(snapshot.bundleID) '\(snapshot.windowTitle.prefix(60))' \(chars)ch", "recorder")
+            bus.emit(
+                Event(
+                    .snapshot,
+                    [
+                        "ref": "\(id)", "app": snapshot.app, "bundle": snapshot.bundleID, "title": snapshot.windowTitle,
+                        "url": snapshot.url ?? "", "chars": chars,
+                    ]))
+            onEvent?("snapshot #\(id) \(snapshot.app) \(chars)ch")
+        } catch {
+            Log.error("snapshot insert failed: \(error)", "recorder")
+        }
+    }
+
+    private func maybePrune(_ cfg: Config) {
+        guard Date().timeIntervalSince(lastPruneAt) > 3600 else { return }
+        do {
+            try store.prune(cfg)
+            Log.info("prune ok", "recorder")
+        } catch {
+            Log.error("prune failed: \(error)", "recorder")
+        }
+        lastPruneAt = Date()
+    }
+}
+
+struct FocusKey: Equatable {
+    let bundle: String
+    let title: String
 }

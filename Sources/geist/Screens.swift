@@ -64,14 +64,18 @@ struct Sidebar: View {
                     ForEach(ViewMode.allCases, id: \.self) { mode in
                         SidebarRow(title: mode.title, selected: model.mode == mode) {
                             Image(systemName: mode.symbol).font(.system(size: 12)).foregroundStyle(Theme.secondary)
-                        } action: { model.mode = mode }
+                        } action: {
+                            model.mode = mode
+                        }
                     }
                     SectionHeader(title: "Show")
                     ForEach(model.kinds) { kind in
                         SidebarRow(title: kind.label, detail: "\(kind.count)", dimmed: !model.isOn(kind.kind)) {
                             RoundedRectangle(cornerRadius: kind.kind == "session" ? 2 : 5)
                                 .fill(Color(nsColor: Style.color(kind.kind))).frame(width: 10, height: 10)
-                        } action: { model.toggleKind(kind.kind) }
+                        } action: {
+                            model.toggleKind(kind.kind)
+                        }
                     }
                     SectionHeader(title: "Filter")
                     FilterRow(title: "Hide finished", isOn: $model.filter.hideFinished)
@@ -94,7 +98,9 @@ struct FilterRow: View {
         SidebarRow(title: title) {
             Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.system(size: 12))
                 .foregroundStyle(isOn ? Color.accentColor : Theme.secondary)
-        } action: { isOn.toggle() }
+        } action: {
+            isOn.toggle()
+        }
     }
 }
 
@@ -106,7 +112,9 @@ struct LaterList: View {
             ForEach(model.later, id: \.id) { node in
                 SidebarRow(title: node.name, selected: model.detail?.node.id == node.id) {
                     Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(Color(nsColor: Style.later))
-                } action: { model.select(node.id) }
+                } action: {
+                    model.select(node.id)
+                }
                 .help(node.note ?? node.name)
             }
         }
@@ -121,7 +129,9 @@ struct HiddenList: View {
             ForEach(model.graph.hidden, id: \.id) { node in
                 SidebarRow(title: node.name, dimmed: true) {
                     Image(systemName: "eye.slash").font(.system(size: 11)).foregroundStyle(Theme.secondary)
-                } action: { model.mark(node.id, nil) }
+                } action: {
+                    model.mark(node.id, nil)
+                }
                 .help("Show again")
             }
         }
@@ -141,7 +151,8 @@ struct CaptureStatus: View {
             Text(title).font(.system(size: 12)).foregroundStyle(Theme.secondary)
             Spacer()
             if !model.accessibility {
-                IconButton(symbol: "lock.open", help: "Grant Accessibility so the screen can be captured", action: actions.grantAccessibility)
+                IconButton(
+                    symbol: "lock.open", help: "Grant Accessibility so the screen can be captured", action: actions.grantAccessibility)
             } else {
                 IconButton(
                     symbol: model.capturing ? "pause.fill" : "play.fill",
@@ -219,8 +230,12 @@ struct SearchField: View {
             Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.secondary)
             TextField("Search", text: $text).textFieldStyle(.plain).font(.system(size: 12))
             if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)) }
-                    .buttonStyle(.plain).foregroundStyle(Theme.secondary)
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 11))
+                }
+                .buttonStyle(.plain).foregroundStyle(Theme.secondary)
             }
         }
         .padding(.horizontal, 8).frame(height: 26).frame(minWidth: 120, maxWidth: 240)
